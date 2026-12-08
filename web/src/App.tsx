@@ -3,12 +3,10 @@ import Editor, { type OnMount } from "@monaco-editor/react";
 import {
   AlertCircle,
   BookOpen,
-  Check,
   CheckCircle2,
   ChevronRight,
   CircleMinus,
   Code2,
-  Copy,
   GitBranch,
   Play,
   RotateCcw,
@@ -18,7 +16,7 @@ import {
 } from "lucide-react";
 import { EXAMPLE_RULES, EXAMPLE_SNAPSHOT } from "./example";
 import { runSnapshot, type RunResult } from "./language";
-import { formatRelation } from "./results";
+import { formatRelationParts } from "./results";
 import { configureLanguage, monaco } from "./monaco";
 import "./app.css";
 
@@ -73,7 +71,6 @@ function App() {
   );
   const [lastRun, setLastRun] = useState<Workspace>(initial);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
   const rulesEditor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const snapshotEditor = useRef<monaco.editor.IStandaloneCodeEditor | null>(
     null,
@@ -131,19 +128,6 @@ function App() {
     setSnapshot(EXAMPLE_SNAPSHOT);
     setResult(runSnapshot(EXAMPLE_RULES, EXAMPLE_SNAPSHOT));
     setLastRun({ rules: EXAMPLE_RULES, snapshot: EXAMPLE_SNAPSHOT });
-  }
-  async function copyResults() {
-    const lines = result.results.map(
-      (item) =>
-        `${formatRelation(item.relation)} (${item.relation.jurisdiction}) — ${item.error ?? (item.established ? "Established" : "Not established")}`,
-    );
-    try {
-      await navigator.clipboard.writeText(lines.join("\n"));
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      setCopied(false);
-    }
   }
   return (
     <div className="app-shell">
@@ -324,7 +308,16 @@ function App() {
                       </span>
                     </div>
                     <div className="result-relation">
-                      {formatRelation(item.relation)}
+                      {formatRelationParts(item.relation).map(
+                        (part, partIndex) => (
+                          <span
+                            className={`relation-${part.kind}`}
+                            key={partIndex}
+                          >
+                            {part.text}
+                          </span>
+                        ),
+                      )}
                     </div>
                     {item.error && <p className="result-error">{item.error}</p>}
                   </article>
@@ -335,16 +328,6 @@ function App() {
                 <span>
                   Not established does not necessarily mean expressly denied.
                 </span>
-                {result.results.length > 0 && (
-                  <button
-                    className="copy-button"
-                    onClick={copyResults}
-                    aria-label="Copy query results"
-                    title="Copy results"
-                  >
-                    {copied ? <Check size={15} /> : <Copy size={15} />}
-                  </button>
-                )}
               </div>
             </section>
           </div>

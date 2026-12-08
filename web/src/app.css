@@ -36,8 +36,8 @@ a:focus-visible {
   background: #101319;
 }
 .topbar {
-  height: 72px;
-  flex: 0 0 72px;
+  height: 64px;
+  flex: 0 0 64px;
   padding: 0 24px;
   border-bottom: 1px solid #292d34;
   display: flex;
@@ -98,7 +98,6 @@ a:focus-visible {
 }
 .icon-text,
 .file-action,
-.copy-button,
 .close-button {
   border: 0;
   background: none;
@@ -114,7 +113,6 @@ a:focus-visible {
 }
 .icon-text:hover,
 .file-action:hover,
-.copy-button:hover,
 .close-button:hover {
   color: #f2e1c5;
 }
@@ -285,9 +283,6 @@ a:focus-visible {
 .status-dot.green {
   background: #8bb09c;
 }
-.copy-button {
-  padding: 4px;
-}
 .snapshot-warning {
   display: inline-flex;
   align-items: center;
@@ -368,6 +363,25 @@ a:focus-visible {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+.relation-type,
+.relation-agent,
+.relation-action {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.relation-type {
+  color: #e0c090;
+  text-decoration-color: #a98960;
+}
+.relation-agent {
+  color: #b5cbe6;
+  text-decoration-color: #708aa7;
+}
+.relation-action {
+  color: #b3d3bd;
+  text-decoration-color: #769b83;
+}
 .result-error {
   font-size: 11px;
   line-height: 1.5;
@@ -385,9 +399,6 @@ a:focus-visible {
   display: flex;
   gap: 8px;
   align-items: center;
-}
-.results-footnote .copy-button {
-  margin-left: auto;
 }
 .footnote-icon {
   font-family: Georgia, serif;

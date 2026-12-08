@@ -1,5 +1,19 @@
 import type { Action, JuralRelation } from "hkm3-engine";
 
+export type RelationPartKind = "text" | "type" | "agent" | "action";
+export interface RelationPart {
+  kind: RelationPartKind;
+  text: string;
+}
+
+const part = (kind: RelationPartKind, text: string): RelationPart => ({
+  kind,
+  text,
+});
+const text = (value: string): RelationPart => part("text", value);
+const agent = (value: string | null): RelationPart =>
+  part("agent", value ?? "anyone");
+
 function actionAgents(action: Action): (string | null)[] {
   switch (action.tag) {
     case "Atom":
@@ -12,29 +26,49 @@ function actionAgents(action: Action): (string | null)[] {
   }
 }
 
-function actionText(action: Action, includeAgents: boolean): string {
+function actionParts(action: Action, includeAgents: boolean): RelationPart[] {
   switch (action.tag) {
     case "Atom":
-      return includeAgents
-        ? `${action.agent ?? "anyone"} ${action.name}`
-        : action.name;
+      return [
+        ...(includeAgents ? [agent(action.agent), text(" ")] : []),
+        part("action", action.name),
+      ];
     case "Negate":
-      return `not ${actionText(action.action, includeAgents)}`;
+      return [text("not "), ...actionParts(action.action, includeAgents)];
     case "Joint":
-      return `(${actionText(action.left, includeAgents)} and ${actionText(action.right, includeAgents)})`;
     case "Elective":
-      return `(${actionText(action.left, includeAgents)} or ${actionText(action.right, includeAgents)})`;
+      return [
+        text("("),
+        ...actionParts(action.left, includeAgents),
+        text(action.tag === "Joint" ? " and " : " or "),
+        ...actionParts(action.right, includeAgents),
+        text(")"),
+      ];
   }
 }
 
-/** Describe the parties and action without inferring an actor from the holder. */
-export function formatRelation(relation: JuralRelation): string {
+/** Keep each party and atomic action distinct, including in compound terms. */
+export function formatRelationParts(relation: JuralRelation): RelationPart[] {
   const agents = [...new Set(actionAgents(relation.action))];
   const action =
     agents.length === 1
-      ? `${agents[0] ?? "anyone"} ${actionText(relation.action, false)}`
-      : actionText(relation.action, true);
+      ? [agent(agents[0]!), text(" "), ...actionParts(relation.action, false)]
+      : actionParts(relation.action, true);
   const connection =
-    relation.relationType === "Power" ? "to let" : "in relation to";
-  return `${relation.relationType} of ${relation.holder} against ${relation.counterparty} ${connection} ${action}`;
+    relation.relationType === "Power" ? " to let " : " in relation to ";
+  return [
+    part("type", relation.relationType),
+    text(" of "),
+    agent(relation.holder),
+    text(" against "),
+    agent(relation.counterparty),
+    text(connection),
+    ...action,
+  ];
+}
+
+export function formatRelation(relation: JuralRelation): string {
+  return formatRelationParts(relation)
+    .map((item) => item.text)
+    .join("");
 }
