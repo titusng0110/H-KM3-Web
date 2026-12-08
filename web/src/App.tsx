@@ -13,10 +13,12 @@ import {
   Play,
   RotateCcw,
   Scale,
+  TriangleAlert,
   X,
 } from "lucide-react";
 import { EXAMPLE_RULES, EXAMPLE_SNAPSHOT } from "./example";
-import { formatAction, runSnapshot, type RunResult } from "./language";
+import { runSnapshot, type RunResult } from "./language";
+import { formatRelation } from "./results";
 import { configureLanguage, monaco } from "./monaco";
 import "./app.css";
 
@@ -133,7 +135,7 @@ function App() {
   async function copyResults() {
     const lines = result.results.map(
       (item) =>
-        `${item.relation.relationType}: ${formatAction(item.relation.action)} — ${item.error ?? (item.established ? "Established" : "Not established")}`,
+        `${formatRelation(item.relation)} (${item.relation.jurisdiction}) — ${item.error ?? (item.established ? "Established" : "Not established")}`,
     );
     try {
       await navigator.clipboard.writeText(lines.join("\n"));
@@ -143,11 +145,6 @@ function App() {
       setCopied(false);
     }
   }
-  const hasErrors =
-    result.diagnostics.length > 0 || result.results.some((item) => item.error);
-  const established = result.results.filter(
-    (item) => item.established === true,
-  ).length;
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -155,12 +152,7 @@ function App() {
           <div className="brand-mark">
             <Scale size={19} strokeWidth={1.8} />
           </div>
-          <div>
-            <div className="brand-title">
-              H-KM3 <span> / </span> <strong>WORKSPACE</strong>
-            </div>
-            <div className="brand-subtitle">LEGAL REASONING, MADE EXPLICIT</div>
-          </div>
+          <h1 className="brand-title">H-KM3 Calculus Playground</h1>
         </div>
         <div className="top-actions">
           <span className="local-badge">
@@ -260,50 +252,19 @@ function App() {
               aria-label="Query results"
               aria-live="polite"
             >
-              <h2 className="panel-heading">Query results</h2>
-              <div className="results-summary">
-                <span
-                  className={
-                    hasErrors
-                      ? "summary-state error"
-                      : stale
-                        ? "summary-state stale"
-                        : "summary-state"
-                  }
-                >
-                  <span className="summary-dot" />
-                  {stale
-                    ? "CHANGES NOT RUN"
-                    : hasErrors
-                      ? "NEEDS ATTENTION"
-                      : "SNAPSHOT COMPLETE"}
-                </span>
-                <div className="results-summary-detail">
-                  <span>
-                    {result.results.length}{" "}
-                    {result.results.length === 1 ? "QUERY" : "QUERIES"}{" "}
-                    <span className="summary-separator">/</span> {established}{" "}
-                    ESTABLISHED
-                  </span>
-                  {result.results.length > 0 && (
-                    <button
-                      className="copy-button"
-                      onClick={copyResults}
-                      aria-label="Copy query results"
-                      title="Copy results"
-                    >
-                      {copied ? <Check size={15} /> : <Copy size={15} />}
-                    </button>
-                  )}
-                </div>
-              </div>
-              <div className="results-list">
+              <h2 className="panel-heading">
+                Query results
                 {stale && (
-                  <div className="stale-note">
-                    These results are from the last run. Run the snapshot to
-                    update them.
-                  </div>
+                  <span
+                    className="snapshot-warning"
+                    title="Run the snapshot to update the results"
+                  >
+                    <TriangleAlert size={14} aria-hidden="true" />
+                    Changes not run
+                  </span>
                 )}
+              </h2>
+              <div className="results-list">
                 {result.diagnostics.map((diagnostic, index) => (
                   <div
                     className="diagnostic"
@@ -336,7 +297,8 @@ function App() {
                     <div className="result-top">
                       <span className="result-index">
                         QUERY {String(index + 1).padStart(2, "0")}{" "}
-                        <span>·</span> LINE {item.line}
+                        <span>·</span> LINE {item.line} <span>·</span>{" "}
+                        {item.relation.jurisdiction}
                       </span>
                       <span
                         className={
@@ -362,25 +324,27 @@ function App() {
                       </span>
                     </div>
                     <div className="result-relation">
-                      <span className="relation-type">
-                        {item.relation.relationType}
-                      </span>
-                      <strong>{formatAction(item.relation.action)}</strong>
-                    </div>
-                    <div className="result-meta">
-                      <span>{item.relation.holder}</span>
-                      <ChevronRight size={12} />
-                      <span>{item.relation.counterparty}</span>
-                      <span className="meta-divider">·</span>
-                      <span>{item.relation.jurisdiction}</span>
+                      {formatRelation(item.relation)}
                     </div>
                     {item.error && <p className="result-error">{item.error}</p>}
                   </article>
                 ))}
               </div>
               <div className="results-footnote">
-                <span className="footnote-icon">i</span> Not established does
-                not necessarily mean expressly denied.
+                <span className="footnote-icon">i</span>
+                <span>
+                  Not established does not necessarily mean expressly denied.
+                </span>
+                {result.results.length > 0 && (
+                  <button
+                    className="copy-button"
+                    onClick={copyResults}
+                    aria-label="Copy query results"
+                    title="Copy results"
+                  >
+                    {copied ? <Check size={15} /> : <Copy size={15} />}
+                  </button>
+                )}
               </div>
             </section>
           </div>
