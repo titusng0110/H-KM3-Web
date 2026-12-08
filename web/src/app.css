@@ -202,56 +202,17 @@ a:focus-visible {
   border-bottom: 1px solid #30353e;
 }
 .panel-heading {
-  height: 68px;
-  min-height: 68px;
+  height: 34px;
+  min-height: 34px;
+  margin: 0;
   display: flex;
-  justify-content: space-between;
   align-items: center;
   padding: 0 19px;
   background: #1b2028;
   border-bottom: 1px solid #30343d;
-}
-.panel-title-group {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  min-width: 0;
-}
-.panel-icon {
-  height: 31px;
-  width: 31px;
-  flex: 0 0 auto;
-  border-radius: 7px;
-  display: grid;
-  place-items: center;
-}
-.gold {
-  background: #3a342b;
-  color: #e2bd7c;
-}
-.sage {
-  background: #273a36;
-  color: #a4c5b3;
-}
-.violet {
-  background: #342f3c;
-  color: #b6a8cf;
-}
-.panel-title {
   font-size: 12px;
   font-weight: 700;
   color: #e5e6e6;
-}
-.panel-subtitle {
-  font-size: 10px;
-  color: #838b95;
-  margin-top: 5px;
-}
-.panel-number {
-  font-family: ui-monospace, monospace;
-  font-size: 10px;
-  color: #636b75;
-  letter-spacing: 0.06em;
 }
 .filebar {
   height: 36px;
@@ -340,15 +301,6 @@ a:focus-visible {
 .status-dot.green {
   background: #8bb09c;
 }
-.result-heading {
-  height: 66px;
-  min-height: 66px;
-}
-.result-actions {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
 .copy-button {
   padding: 4px;
 }
@@ -364,6 +316,11 @@ a:focus-visible {
   font-size: 9px;
   letter-spacing: 0.09em;
   font-weight: 700;
+}
+.results-summary-detail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .summary-state {
   color: #a7c7af;
@@ -682,11 +639,6 @@ a:focus-visible {
   }
 }
 @media (max-width: 850px), (max-height: 600px) {
-  .panel-heading,
-  .result-heading {
-    height: 48px;
-    min-height: 48px;
-  }
   .panel-footer {
     display: none;
   }

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Editor, { type OnMount } from "@monaco-editor/react";
 import {
   AlertCircle,
-  ArrowDownRight,
   BookOpen,
   Check,
   CheckCircle2,
@@ -10,12 +9,10 @@ import {
   CircleMinus,
   Code2,
   Copy,
-  FileCode2,
   GitBranch,
   Play,
   RotateCcw,
   Scale,
-  TerminalSquare,
   X,
 } from "lucide-react";
 import { EXAMPLE_RULES, EXAMPLE_SNAPSHOT } from "./example";
@@ -184,20 +181,7 @@ function App() {
             className="panel rules-panel"
             aria-label="Rules and jurisdiction editor"
           >
-            <div className="panel-heading">
-              <div className="panel-title-group">
-                <span className="panel-icon gold">
-                  <FileCode2 size={16} />
-                </span>
-                <div>
-                  <div className="panel-title">Rules &amp; jurisdictions</div>
-                  <div className="panel-subtitle">
-                    Define the legal framework
-                  </div>
-                </div>
-              </div>
-              <span className="panel-number">01</span>
-            </div>
+            <h2 className="panel-heading">Rules &amp; jurisdictions</h2>
             <div className="filebar">
               <div className="active-file">
                 <span className="file-dot" /> <Code2 size={14} /> rules.hkm3{" "}
@@ -239,22 +223,7 @@ function App() {
               className="panel snapshot-panel"
               aria-label="Observations and queries editor"
             >
-              <div className="panel-heading">
-                <div className="panel-title-group">
-                  <span className="panel-icon sage">
-                    <TerminalSquare size={16} />
-                  </span>
-                  <div>
-                    <div className="panel-title">
-                      Observations &amp; queries
-                    </div>
-                    <div className="panel-subtitle">
-                      Set the facts, then ask a question
-                    </div>
-                  </div>
-                </div>
-                <span className="panel-number">02</span>
-              </div>
+              <h2 className="panel-heading">Observations &amp; queries</h2>
               <div className="filebar">
                 <div className="active-file">
                   <span className="file-dot sage-dot" /> <Code2 size={14} />{" "}
@@ -291,32 +260,7 @@ function App() {
               aria-label="Query results"
               aria-live="polite"
             >
-              <div className="panel-heading result-heading">
-                <div className="panel-title-group">
-                  <span className="panel-icon violet">
-                    <ArrowDownRight size={16} />
-                  </span>
-                  <div>
-                    <div className="panel-title">Query results</div>
-                    <div className="panel-subtitle">
-                      Relations at this snapshot
-                    </div>
-                  </div>
-                </div>
-                <div className="result-actions">
-                  {result.results.length > 0 && (
-                    <button
-                      className="copy-button"
-                      onClick={copyResults}
-                      aria-label="Copy query results"
-                      title="Copy results"
-                    >
-                      {copied ? <Check size={15} /> : <Copy size={15} />}
-                    </button>
-                  )}
-                  <span className="panel-number">03</span>
-                </div>
-              </div>
+              <h2 className="panel-heading">Query results</h2>
               <div className="results-summary">
                 <span
                   className={
@@ -334,12 +278,24 @@ function App() {
                       ? "NEEDS ATTENTION"
                       : "SNAPSHOT COMPLETE"}
                 </span>
-                <span>
-                  {result.results.length}{" "}
-                  {result.results.length === 1 ? "QUERY" : "QUERIES"}{" "}
-                  <span className="summary-separator">/</span> {established}{" "}
-                  ESTABLISHED
-                </span>
+                <div className="results-summary-detail">
+                  <span>
+                    {result.results.length}{" "}
+                    {result.results.length === 1 ? "QUERY" : "QUERIES"}{" "}
+                    <span className="summary-separator">/</span> {established}{" "}
+                    ESTABLISHED
+                  </span>
+                  {result.results.length > 0 && (
+                    <button
+                      className="copy-button"
+                      onClick={copyResults}
+                      aria-label="Copy query results"
+                      title="Copy results"
+                    >
+                      {copied ? <Check size={15} /> : <Copy size={15} />}
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="results-list">
                 {stale && (
