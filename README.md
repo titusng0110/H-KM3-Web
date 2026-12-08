@@ -1,13 +1,10 @@
 # H-KM3 Web
 
-TypeScript implementation of the H-KM3 snapshot-based legal reasoning engine.
-The engine is in [`engine/`](engine/README.md). It is independent of any web
-framework and can run in a browser or Node.js.
+An interactive legal reasoning workspace and TypeScript implementation of the
+H-KM3 engine.
 
-```sh
-cd engine
-npm ci
-npm test
-```
+- [Web workspace and syntax guide](web/README.md)
+- [Engine API, invariants, and tests](engine/README.md)
+- [Live workspace on GitHub Pages](https://titusng0110.github.io/H-KM3-web/)
 
 The project is licensed under the [MIT License](LICENSE).
