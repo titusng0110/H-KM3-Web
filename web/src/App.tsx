@@ -15,7 +15,6 @@ import {
   Play,
   RotateCcw,
   Scale,
-  Sparkles,
   TerminalSquare,
   X,
 } from "lucide-react";
@@ -180,28 +179,6 @@ function App() {
         </div>
       </header>
       <main className="workspace">
-        <section className="intro">
-          <div>
-            <div className="eyebrow">
-              <span>WORKSPACE</span>
-              <ChevronRight size={12} /> MODEL EDITOR
-            </div>
-            <h1>
-              Reasoning workspace<span className="title-period">.</span>
-            </h1>
-            <p>Define your legal rules, set the facts, and see what follows.</p>
-          </div>
-          <div className="intro-aside">
-            <span className="aside-icon">
-              <Sparkles size={14} />
-            </span>
-            <span>
-              A single snapshot
-              <br />
-              <strong>One moment. Clear answers.</strong>
-            </span>
-          </div>
-        </section>
         <div className="workspace-grid">
           <section
             className="panel rules-panel"
@@ -452,15 +429,6 @@ function App() {
             </section>
           </div>
         </div>
-        <footer className="workspace-footer">
-          <span>
-            H-KM3 <span className="footer-dot">·</span> LEGAL REASONING
-            WORKSPACE
-          </span>
-          <span>
-            BUILT FOR CLARITY <span className="footer-dot">✳</span>
-          </span>
-        </footer>
       </main>
       {helpOpen && (
         <div className="modal-backdrop" onClick={() => setHelpOpen(false)}>
