@@ -523,17 +523,6 @@ a:focus-visible {
 .help-note code {
   color: #dcc399;
 }
-.help-modal a {
-  display: inline-flex;
-  align-items: center;
-  color: #dfc18b;
-  text-decoration: none;
-  font-size: 12px;
-  font-weight: 600;
-}
-.help-modal a:hover {
-  text-decoration: underline;
-}
 @media (max-width: 850px) {
   .topbar {
     padding: 0 20px;

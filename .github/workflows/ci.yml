@@ -1,0 +1,32 @@
+name: Test and build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            engine/package-lock.json
+            web/package-lock.json
+      - name: Install and test engine
+        run: |
+          npm ci --prefix engine
+          npm test --prefix engine
+      - name: Install, test and build web app
+        run: |
+          npm ci --prefix web
+          npm test --prefix web
+          npm run build --prefix web

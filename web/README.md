@@ -18,8 +18,13 @@ npm run dev --prefix web
 
 Use `npm test --prefix web` to run the parser and engine-integration tests, and
 `npm run build --prefix web` to build the production site. The web build first
-builds the local `engine/` package. GitHub Actions builds and deploys
-`web/dist` to GitHub Pages on pushes to `main`.
+builds the local `engine/` package. To publish the production build to the
+existing Cloudflare Pages project, run this command from the repository root
+with authenticated Wrangler.
+
+```sh
+npx wrangler pages deploy web/dist --project-name hkm3 --branch main
+```
 
 ## Writing a model
 

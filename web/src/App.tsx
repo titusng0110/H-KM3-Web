@@ -4,7 +4,6 @@ import {
   AlertCircle,
   BookOpen,
   CheckCircle2,
-  ChevronRight,
   CircleMinus,
   Code2,
   GitBranch,
@@ -384,13 +383,6 @@ function App() {
               <code>and_K</code>, <code>or_K</code>, <code>not_M3</code>. Only
               atomic actions can be observed.
             </p>
-            <a
-              href="https://github.com/titusng0110/H-KM3-web/blob/main/web/README.md"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Read the full syntax guide <ChevronRight size={14} />
-            </a>
           </section>
         </div>
       )}
