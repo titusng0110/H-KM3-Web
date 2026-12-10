@@ -1,14 +1,12 @@
-# H-KM3 web workspace
+# HMC workspace
 
-The workspace runs the TypeScript engine entirely in your browser. It provides
-an editor for definitions, an editor for snapshot observations and queries,
-and a results panel. Monaco provides H-KM3 highlighting and snippets. Your
-editor contents are saved in this browser's local storage; they are not sent
-to a server by the app.
+Define jurisdictions and rules in the editor. The workspace asks the engine
+which observations are missing and generates controls for those inputs.
+Changing a rule or a toggle updates the snapshot automatically.
 
 ## Run locally
 
-Node.js 24 or later is recommended. From the repository root:
+From the repository root:
 
 ```sh
 npm ci --prefix engine
@@ -16,92 +14,112 @@ npm ci --prefix web
 npm run dev --prefix web
 ```
 
-Use `npm test --prefix web` to run the parser and engine-integration tests, and
-`npm run build --prefix web` to build the production site. The web build first
-builds the local `engine/` package. To publish the production build to the
-existing Cloudflare Pages project, run this command from the repository root
-with authenticated Wrangler.
+Run the workspace tests with `npm test --prefix web` and build the production
+site with `npm run build --prefix web`. The build first compiles the
+local engine.
 
-```sh
-npx wrangler pages deploy web/dist --project-name hkm3 --branch main
-```
+## Rule syntax
 
-## Writing a model
+Declare an actor with `seller : Agent` or name it explicitly with
+`seller : Agent = "Alice"`. A jurisdiction assigned to a name is registered.
+Priorities are signed integers with arbitrary precision. Comments start
+with `--` or `//`.
 
-Definitions are evaluated from top to bottom. Declare an agent and give names
-to actions and relations, then assign `Jurisdiction` records. Declaring
-`alice : Agent` binds the agent to the string `"alice"`; alternatively, write
-`alice = "alice"`. Each jurisdiction assigned to a name is registered. A
-subsequent jurisdiction with the same ID replaces it. Comments begin with
-`--` or `//`. Commas and semicolons between record fields or set members are
-optional.
+An atom has three arguments: the deed name, the actor, and the grounding.
+Bare `Anyone` and `World` are reserved keywords. `Anyone` is an actor
+pattern for concrete performers other than `World`. `World` can ground
+physical events or act as the actor in a natural event.
 
 ```text
 seller : Agent
-buyer  : Agent
+buyer : Agent
+carrier : Agent
+sale = "sale-contract"
 
-delivery = atom("deliver-goods", Some(seller))
-inspection = atom("inspect-goods", Some(buyer))
+delivery = atom("deliver goods", Anyone, World)
+carrierDelivery = atom("deliver goods", carrier, World)
+receipt = atom("register delivery", sale, sale)
 
-saleContract = Jurisdiction {
-  id = "sale-contract",
+deliveryDuty = JuralRelation {
+  type = Duty, action = delivery,
+  holder = seller, counterparty = buyer, jurisdiction = sale
+}
+
+contract = Jurisdiction {
+  id = sale,
   priority = 1,
   rules = {
     Rule {
       priority = 10,
       condition = Always,
-      conclusion = JuralRelation {
-        type = Duty, action = delivery,
-        holder = seller, counterparty = buyer,
-        jurisdiction = "sale-contract"
-      }
+      conclusion = rel(deliveryDuty)
     },
     Rule {
       priority = 20,
       condition = requireAction(delivery),
-      conclusion = JuralRelation {
-        type = Privilege, action = inspection,
-        holder = buyer, counterparty = seller,
-        jurisdiction = "sale-contract"
-      }
+      conclusion = act(receipt)
     }
   }
 }
 ```
 
-Action constructors are `atom(name, Some(agent))`, `atom(name, None)`,
-`joint(action, action)`, `elective(action, action)`, and `negate(action)`.
-Relation types are `Duty`, `Privilege`, `Power`, and `Immunity`. Conditions are
+Compose actions with `joint`, `elective`, and `negate`. Conditions are
 `Always`, `Never`, `requireAction(action)`, `requireRelation(relation)`,
-`and_K(condition, condition)`, `or_K(condition, condition)`, and
-`not_M3(condition)`. Relation and jurisdiction records may also be named and
-reused. Priorities must be signed 32-bit integers.
+`and(left, right)`, `or(left, right)`, and `not(condition)`.
+A `rel(relation)` conclusion establishes a position. An `act(action)`
+conclusion emits a concrete institutional deed.
 
-## Observations and queries
+## Meat-sale example
 
-Use `observe(action, true)` or `observe(action, false)` for atomic actions
-only, followed by `query(relation)` for each relation to check:
+**Reset example** loads the meat-sale contract. Toggle the seller's ownership
+at formation to produce **contract in effect**. The seller's delivery toggle
+records the qualifying physical shipment in `World`. The buyer's payment
+toggle records payment of the contract price to the seller in `World`.
+The observations panel identifies each entry's **Actor** and **Grounding**.
 
-```text
-observe(delivery, true)
-query(JuralRelation {
-  type = Privilege, action = inspection,
-  holder = buyer, counterparty = seller,
-  jurisdiction = "sale-contract"
-})
-```
+Delivery alone discharges the delivery duty while payment stays due.
+Timely payment alone leaves delivery due. When both performances are
+complete, the sale emits the completion and title-registration deeds.
+Ordinary obligations and powers then become dormant, and confidentiality
+survives until the expiry fact is recorded.
 
-Commands execute in order. Every query uses the observations available at its
-position in the snapshot editor. Every atomic action mentioned by a
-`requireAction` in a registered rule needs an observation before a query can
-succeed, even if that condition is inactive. The engine validates the entire
-context; errors are shown as errors rather than as false answers.
+Payment, its timing, and the elapsed deadline milestone are observations
+grounded in `World`. When the deadline has passed and no timely payment was
+observed, the sale emits the payment-breach deed. Paying the price after the
+deadline leaves the late interest due. The separate payment of principal
+plus interest is also physical. Resumption requires the buyer-attributed
+finding that this qualifying late payment occurred during suspension.
+That finding is grounded in `meatSaleC`. The sale is the actor and grounding
+of emitted institutional deeds, including breach.
 
-An **established** result is a successful `true`; **not established** is a
-successful `false`. The latter does not by itself imply an express denial.
-Both observation values and successful query results are Boolean values at
-one exact moment. The engine's internal `U` is normative abstention, not a
-pending factual observation.
+The sale records an institutional delivery default when the delivery duty
+is outstanding and active, grace has passed, and the delay is unexcused.
+That emitted default supplies the buyer's power to terminate. Qualifying
+delivery prevents the rule from recording a default for that delay.
 
-See the [engine documentation](../engine/README.md) for the full evaluation
-and validation mechanisms.
+
+## Observations and results
+
+A concrete observation starts **Absent**, meaning false in the current
+snapshot. Switch it to **Occurred** to record it as true. For a required
+`Anyone` fact, **Concrete actor** lists named performers found in the
+current rule definitions. Registered jurisdictions and `World` are excluded
+from the choices. Selecting an actor creates a toggle for that deed and grounding. Matching concrete
+atoms declared in the editor also supply toggles. When two inputs refer
+to the same exact deed, the workspace shows one toggle. `World` can supply
+a concrete natural observation. The `Anyone` pattern matches non-`World`
+actors.
+
+Validation errors appear in **Snapshot results**. A missing-observations
+error for `Anyone` means the workspace still needs a matching concrete deed
+or a selection from the actor dropdown.
+
+The results panel lists all defined relation components as **Active**,
+**Defeated**, or **Dormant**. Joint duties and powers are listed by
+canonical component. Institutional actions emitted during evaluation
+appear in their own section. Toggle-driven observations remain in the
+observations panel.
+
+Rules and toggle settings are saved in browser storage. The workspace
+evaluates the legal snapshot locally. See the [engine
+documentation](../engine/README.md) for validation and defeat semantics.

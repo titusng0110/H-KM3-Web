@@ -1,46 +1,61 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Editor, { type OnMount } from "@monaco-editor/react";
 import {
-  AlertCircle,
-  BookOpen,
-  CheckCircle2,
-  CircleMinus,
-  Code2,
-  GitBranch,
-  Play,
-  RotateCcw,
-  Scale,
-  TriangleAlert,
-  X,
+  Activity, AlertCircle, BookOpen, CheckCircle2, CircleMinus, Clock3,
+  Code2, GitBranch, RotateCcw, Scale, X, Zap,
 } from "lucide-react";
-import { EXAMPLE_RULES, EXAMPLE_SNAPSHOT } from "./example";
-import { runSnapshot, type RunResult } from "./language";
-import { formatRelationParts } from "./results";
+import type { DefinedTDNU } from "hmc-engine";
+import { EXAMPLE_RULES } from "./example";
+import type { Diagnostic } from "./language";
 import { configureLanguage, monaco } from "./monaco";
+import { formatAction, formatActionParts, formatRelationParts, statusLabels, type RelationPart } from "./results";
+import {
+  evaluateWorkspace, prepareWorkspace,
+  type ObservationControl, type ObservationSettings, type WildcardGroup,
+} from "./workspace";
 import "./app.css";
 
 configureLanguage();
-const STORAGE_KEY = "hkm3-workspace-v1";
-type Workspace = { rules: string; snapshot: string };
-function loadWorkspace(): Workspace {
+
+const STORAGE_KEY = "hmc-workspace-v2";
+const EXAMPLE = { rules: EXAMPLE_RULES, observations: { values: {} } };
+
+function asRecord(value: unknown): Record<string, unknown> {
+  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  return {};
+}
+
+function readObservationSettings(value: unknown): ObservationSettings {
+  const stored = asRecord(value);
+  const values: Record<string, boolean> = Object.fromEntries(
+    Object.entries(asRecord(stored.values)).filter((entry): entry is [string, boolean] =>
+      typeof entry[1] === "boolean"),
+  );
+  const selectedActors: Record<string, string> = Object.fromEntries(
+    Object.entries(asRecord(stored.selectedActors)).filter((entry): entry is [string, string] =>
+      typeof entry[1] === "string"),
+  );
+  return { values, selectedActors };
+}
+
+function loadWorkspace(): { rules: string; observations: ObservationSettings } {
   try {
-    const saved: unknown = JSON.parse(
-      localStorage.getItem(STORAGE_KEY) ?? "null",
-    );
-    if (
-      typeof saved === "object" &&
-      saved !== null &&
-      "rules" in saved &&
-      "snapshot" in saved &&
-      typeof saved.rules === "string" &&
-      typeof saved.snapshot === "string"
-    )
-      return { rules: saved.rules, snapshot: saved.snapshot };
+    const saved = asRecord(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null"));
+    if (typeof saved.rules === "string") {
+      return { rules: saved.rules, observations: readObservationSettings(saved.observations) };
+    }
+    const previous = asRecord(JSON.parse(localStorage.getItem("hmc-workspace-v1") ?? "null"));
+    if (typeof previous.rules === "string" && previous.rules.trim()) {
+      return { rules: previous.rules, observations: { values: {} } };
+    }
   } catch {
     /* Storage may be unavailable. */
   }
-  return { rules: EXAMPLE_RULES, snapshot: EXAMPLE_SNAPSHOT };
+  return EXAMPLE;
 }
+
 const editorOptions: monaco.editor.IStandaloneEditorConstructionOptions = {
   automaticLayout: true,
   minimap: { enabled: false },
@@ -48,345 +63,313 @@ const editorOptions: monaco.editor.IStandaloneEditorConstructionOptions = {
   fontFamily: '"SFMono-Regular", Consolas, "Liberation Mono", monospace',
   fontSize: 13,
   lineHeight: 23,
-  padding: { top: 20, bottom: 28 },
-  renderLineHighlight: "line",
   lineNumbersMinChars: 3,
-  lineDecorationsWidth: 12,
-  glyphMargin: false,
-  folding: true,
-  smoothScrolling: true,
-  tabSize: 2,
+  padding: { top: 16, bottom: 18 },
+  renderLineHighlight: "line",
   wordWrap: "on",
-  scrollbar: { verticalScrollbarSize: 7, horizontalScrollbarSize: 7 },
-  overviewRulerBorder: false,
+  ariaLabel: "Rules and jurisdictions",
 };
 
+function FormattedParts({ parts }: { parts: readonly RelationPart[] }) {
+  return <>{parts.map((part, index) => <span className={`relation-${part.kind}`} key={index}>{part.text}</span>)}</>;
+}
+
+function ObservationToggle({
+  input,
+  onToggle,
+}: {
+  input: ObservationControl;
+  onToggle: (key: string, value: boolean) => void;
+}) {
+  const { action } = input;
+  const label = formatAction(action);
+
+  return (
+    <li className="observation-row">
+      <div className="observation-details">
+        <strong>{action.name}</strong>
+        <span className="observation-attribution">
+          <span><b>Actor</b> {action.actor}</span>
+          <span><b>Grounding</b> {action.grounding}</span>
+        </span>
+      </div>
+      <button
+        type="button"
+        className="observation-switch"
+        role="switch"
+        aria-checked={input.occurred}
+        aria-label={label}
+        onClick={() => onToggle(input.key, !input.occurred)}
+      >
+        <span className="switch-track" aria-hidden="true" />
+        <span>{input.occurred ? "Occurred" : "Absent"}</span>
+      </button>
+    </li>
+  );
+}
+
+function WildcardObservations({
+  group,
+  onToggle,
+  onSelectActor,
+}: {
+  group: WildcardGroup;
+  onToggle: (key: string, value: boolean) => void;
+  onSelectActor: (key: string, actor: string) => void;
+}) {
+  return (
+    <div className="wildcard-group">
+      <div className="wildcard-heading">
+        <strong>{group.pattern.name}</strong>
+        <span>Anyone · {group.pattern.grounding}</span>
+      </div>
+      <label className="actor-picker">
+        <span>Concrete actor</span>
+        <select
+          aria-label={`Concrete actor for ${group.pattern.name}`}
+          value={group.selectedActor}
+          disabled={group.actorChoices.length === 0}
+          onChange={event => onSelectActor(group.key, event.target.value)}
+        >
+          <option value="">{group.actorChoices.length > 0 ? "Select an actor" : "No actors in the rules"}</option>
+          {group.actorChoices.map(actor => <option key={actor} value={actor}>{actor}</option>)}
+        </select>
+      </label>
+      {group.observations.length > 0 && (
+        <ul className="observation-rows">
+          {group.observations.map(input => (
+            <ObservationToggle key={input.key} input={input} onToggle={onToggle} />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+const statusIcons = { T: CheckCircle2, D: CircleMinus, N: Clock3 };
+
+function StatusBadge({ status }: { status: DefinedTDNU }) {
+  const Icon = statusIcons[status];
+  return (
+    <span className={`result-badge status-${status.toLowerCase()}`}>
+      <Icon size={13} aria-hidden="true" /> {statusLabels[status]}
+    </span>
+  );
+}
+
+function updateMarkers(editor: monaco.editor.IStandaloneCodeEditor, issue?: Diagnostic) {
+  const model = editor.getModel();
+  if (model === null) return;
+  monaco.editor.setModelMarkers(model, "hmc", issue?.line === undefined ? [] : [{
+    startLineNumber: issue.line,
+    endLineNumber: issue.line,
+    startColumn: issue.column ?? 1,
+    endColumn: (issue.column ?? 1) + 1,
+    message: issue.message,
+    severity: monaco.MarkerSeverity.Error,
+  }]);
+}
+
 function App() {
-  const [initial] = useState(loadWorkspace);
-  const [rules, setRules] = useState(initial.rules);
-  const [snapshot, setSnapshot] = useState(initial.snapshot);
-  const [result, setResult] = useState<RunResult>(() =>
-    runSnapshot(initial.rules, initial.snapshot),
-  );
-  const [lastRun, setLastRun] = useState<Workspace>(initial);
-  const [helpOpen, setHelpOpen] = useState(false);
-  const rulesEditor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
-  const snapshotEditor = useRef<monaco.editor.IStandaloneCodeEditor | null>(
-    null,
-  );
-  const runRef = useRef<() => void>(() => {});
-  const stale = rules !== lastRun.rules || snapshot !== lastRun.snapshot;
-  const run = useCallback(() => {
-    setResult(runSnapshot(rules, snapshot));
-    setLastRun({ rules, snapshot });
-  }, [rules, snapshot]);
-  runRef.current = run;
+  const [workspace, setWorkspace] = useState(loadWorkspace);
+  const rules = workspace.rules;
+  const observations = workspace.observations;
+  const plan = useMemo(() => prepareWorkspace(rules), [rules]);
+  const result = useMemo(() => evaluateWorkspace(plan, observations), [plan, observations]);
+  const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+  const helpRef = useRef<HTMLDialogElement | null>(null);
+
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ rules, snapshot }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(workspace));
     } catch {
-      /* Editing still works without storage. */
+      /* Editing works without storage. */
     }
-  }, [rules, snapshot]);
+  }, [workspace]);
+
   useEffect(() => {
-    for (const [panel, editor] of [
-      ["rules", rulesEditor.current],
-      ["snapshot", snapshotEditor.current],
-    ] as const) {
-      const model = editor?.getModel();
-      if (!model) continue;
-      monaco.editor.setModelMarkers(
-        model,
-        "hkm3",
-        result.diagnostics
-          .filter((d) => d.panel === panel && !stale)
-          .map((d) => ({
-            startLineNumber: d.line,
-            startColumn: d.column,
-            endLineNumber: d.line,
-            endColumn: d.column + 1,
-            message: d.message,
-            severity: monaco.MarkerSeverity.Error,
-          })),
-      );
-    }
-  }, [result, stale]);
-  const mount =
-    (panel: "rules" | "snapshot"): OnMount =>
-    (editor) => {
-      if (panel === "rules") rulesEditor.current = editor;
-      else snapshotEditor.current = editor;
-      editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () =>
-        runRef.current(),
-      );
-    };
-  function reset() {
-    if (!window.confirm("Replace both editors with the sale of goods example?"))
-      return;
-    setRules(EXAMPLE_RULES);
-    setSnapshot(EXAMPLE_SNAPSHOT);
-    setResult(runSnapshot(EXAMPLE_RULES, EXAMPLE_SNAPSHOT));
-    setLastRun({ rules: EXAMPLE_RULES, snapshot: EXAMPLE_SNAPSHOT });
+    if (editorRef.current !== null) updateMarkers(editorRef.current, result.diagnostic);
+  }, [result.diagnostic]);
+
+  const mountEditor: OnMount = editor => {
+    editorRef.current = editor;
+    updateMarkers(editor, result.diagnostic);
+  };
+
+  function toggle(key: string, value: boolean) {
+    setWorkspace(previous => ({
+      ...previous,
+      observations: {
+        ...previous.observations,
+        values: { ...previous.observations.values, [key]: value },
+      },
+    }));
   }
+
+  function selectActor(key: string, actor: string) {
+    setWorkspace(previous => ({
+      ...previous,
+      observations: {
+        ...previous.observations,
+        selectedActors: { ...previous.observations.selectedActors, [key]: actor },
+      },
+    }));
+  }
+
+  const snapshot = result.snapshot;
+  const relations = snapshot ? [...snapshot] : [];
+  const emittedActions = snapshot?.emittedActions ?? [];
+  const observationCount = result.concrete.length + result.wildcards.reduce((total, group) => total + group.observations.length, 0);
+
   return (
     <div className="app-shell">
       <header className="topbar">
         <div className="brand">
-          <div className="brand-mark">
-            <Scale size={19} strokeWidth={1.8} />
-          </div>
-          <h1 className="brand-title">H-KM3 Calculus Playground</h1>
+          <div className="brand-mark"><Scale size={19} strokeWidth={1.8} /></div>
+          <h1 className="brand-title">HMC</h1>
         </div>
         <div className="top-actions">
-          <span className="local-badge">
-            <span className="local-dot" /> Saved in this browser
-          </span>
+          <span className="live-badge"><Activity size={14} aria-hidden="true" /> Live snapshot</span>
           <span className="top-divider" />
-          <button className="icon-text" onClick={() => setHelpOpen(true)}>
-            <BookOpen size={15} /> <span>Syntax guide</span>
-          </button>
-          <button className="run-button" onClick={run}>
-            <Play size={14} fill="currentColor" /> Run snapshot <kbd>⌘ ↵</kbd>
+          <button type="button" className="icon-text" onClick={() => helpRef.current?.showModal()}>
+            <BookOpen size={15} aria-hidden="true" /> Syntax guide
           </button>
         </div>
       </header>
       <main className="workspace">
         <div className="workspace-grid">
-          <section
-            className="panel rules-panel"
-            aria-label="Rules and jurisdiction editor"
-          >
+          <section className="panel rules-panel" aria-label="Rules and jurisdiction editor">
             <h2 className="panel-heading">Rules &amp; jurisdictions</h2>
             <div className="filebar">
               <div className="active-file">
-                <span className="file-dot" /> <Code2 size={14} /> rules.hkm3{" "}
+                <span className="file-dot" /> <Code2 size={14} aria-hidden="true" /> rules.hmc
                 <span className="file-active-line" />
               </div>
               <button
-                title="Restore the example"
-                className="file-action"
-                onClick={reset}
+                type="button" className="file-action"
+                onClick={() => {
+                  if (window.confirm("Replace the rules and observations with the example?")) setWorkspace(EXAMPLE);
+                }}
               >
-                <RotateCcw size={14} />
-                <span>Reset example</span>
+                <RotateCcw size={14} aria-hidden="true" /> Reset example
               </button>
             </div>
             <div className="editor-area">
               <Editor
-                path="rules.hkm3"
-                language="hkm3"
-                theme="hkm3-dark"
+                path="rules.hmc"
+                language="hmc"
+                theme="hmc-dark"
                 value={rules}
-                onChange={(value) => setRules(value ?? "")}
-                onMount={mount("rules")}
-                options={{
-                  ...editorOptions,
-                  ariaLabel: "Rules and jurisdictions",
-                }}
+                onChange={value => setWorkspace(previous => ({ ...previous, rules: value ?? "" }))}
+                onMount={mountEditor}
+                options={editorOptions}
                 loading={<div className="editor-loading">Loading editor…</div>}
               />
             </div>
-            <div className="panel-footer">
-              <span>
-                <span className="status-dot" /> H-KM3 syntax
-              </span>
-              <span>Define jurisdictions and rules here</span>
-            </div>
+            <div className="panel-footer"><span><span className="status-dot" /> HMC syntax</span><span>Saved in this browser</span></div>
           </section>
           <div className="right-column">
-            <section
-              className="panel snapshot-panel"
-              aria-label="Observations and queries editor"
-            >
-              <h2 className="panel-heading">Observations &amp; queries</h2>
-              <div className="filebar">
-                <div className="active-file">
-                  <span className="file-dot sage-dot" /> <Code2 size={14} />{" "}
-                  snapshot.hkm3 <span className="file-active-line sage-line" />
-                </div>
-                <span className="file-hint">ONE MOMENT IN TIME</span>
-              </div>
-              <div className="editor-area">
-                <Editor
-                  path="snapshot.hkm3"
-                  language="hkm3"
-                  theme="hkm3-dark"
-                  value={snapshot}
-                  onChange={(value) => setSnapshot(value ?? "")}
-                  onMount={mount("snapshot")}
-                  options={{
-                    ...editorOptions,
-                    ariaLabel: "Observations and queries",
-                  }}
-                  loading={
-                    <div className="editor-loading">Loading editor…</div>
-                  }
-                />
-              </div>
-              <div className="panel-footer">
-                <span>
-                  <span className="status-dot green" /> Snapshot inputs
-                </span>
-                <span>⌘ / Ctrl + Enter to run</span>
+            <section className="panel observations-panel" aria-labelledby="observations-heading">
+              <h2 className="panel-heading" id="observations-heading">
+                Observations
+                {observationCount > 0 && <span className="panel-count">{observationCount} recorded</span>}
+              </h2>
+              <div className="observations-list">
+                {result.concrete.length > 0 && (
+                  <ul className="observation-rows">
+                    {result.concrete.map(input => <ObservationToggle key={input.key} input={input} onToggle={toggle} />)}
+                  </ul>
+                )}
+                {result.wildcards.map(group => (
+                  <WildcardObservations key={group.key} group={group} onToggle={toggle} onSelectActor={selectActor} />
+                ))}
+                {result.concrete.length === 0 && result.wildcards.length === 0 && (
+                  <div className="empty-state">
+                    <strong>{result.diagnostic ? "No observation toggles available" : "No external observations required"}</strong>
+                  </div>
+                )}
               </div>
             </section>
-            <section
-              className="panel results-panel"
-              aria-label="Query results"
-              aria-live="polite"
-            >
-              <h2 className="panel-heading">
-                Query results
-                {stale && (
-                  <span
-                    className="snapshot-warning"
-                    title="Run the snapshot to update the results"
-                  >
-                    <TriangleAlert size={14} aria-hidden="true" />
-                    Changes not run
+            <section className="panel results-panel" aria-labelledby="results-heading">
+              <h2 className="panel-heading" id="results-heading">
+                Snapshot results
+                {snapshot !== undefined && (
+                  <span className="panel-count">
+                    {relations.length} {relations.length === 1 ? "relation" : "relations"}
+                    {emittedActions.length > 0 && ` · ${emittedActions.length} emitted`}
                   </span>
                 )}
               </h2>
-              <div className="results-list">
-                {result.diagnostics.map((diagnostic, index) => (
-                  <div
-                    className="diagnostic"
-                    key={`${diagnostic.panel}-${index}`}
-                  >
-                    <AlertCircle size={17} />
+              <div className="results-list" aria-live="polite">
+                {result.diagnostic && (
+                  <div className="diagnostic" role="alert">
+                    <AlertCircle size={16} aria-hidden="true" />
                     <div>
-                      <strong>
-                        {diagnostic.panel === "rules" ? "Rules" : "Snapshot"} ·
-                        line {diagnostic.line}, column {diagnostic.column}
-                      </strong>
-                      <p>{diagnostic.message}</p>
+                      <strong>{result.diagnostic.code ?? (result.diagnostic.line === undefined ? "Validation" : `Rules · line ${result.diagnostic.line}`)}</strong>
+                      <p>{result.diagnostic.message}</p>
                     </div>
-                  </div>
-                ))}
-                {!result.diagnostics.length && !result.results.length && (
-                  <div className="empty-state">
-                    <div className="empty-icon">
-                      <GitBranch size={20} />
-                    </div>
-                    <strong>No queries yet</strong>
-                    <span>
-                      Add a <code>query(...)</code> in the snapshot panel, then
-                      run it.
-                    </span>
                   </div>
                 )}
-                {result.results.map((item, index) => (
-                  <article className="result-card" key={index}>
-                    <div className="result-top">
-                      <span className="result-index">
-                        QUERY {String(index + 1).padStart(2, "0")}{" "}
-                        <span>·</span> LINE {item.line} <span>·</span>{" "}
-                        {item.relation.jurisdiction}
-                      </span>
-                      <span
-                        className={
-                          item.error
-                            ? "result-badge failed"
-                            : item.established
-                              ? "result-badge yes"
-                              : "result-badge no"
-                        }
-                      >
-                        {item.error ? (
-                          <AlertCircle size={13} />
-                        ) : item.established ? (
-                          <CheckCircle2 size={13} />
-                        ) : (
-                          <CircleMinus size={13} />
-                        )}{" "}
-                        {item.error
-                          ? "ERROR"
-                          : item.established
-                            ? "ESTABLISHED"
-                            : "NOT ESTABLISHED"}
-                      </span>
-                    </div>
-                    <div className="result-relation">
-                      {formatRelationParts(item.relation).map(
-                        (part, partIndex) => (
-                          <span
-                            className={`relation-${part.kind}`}
-                            key={partIndex}
-                          >
-                            {part.text}
-                          </span>
-                        ),
-                      )}
-                    </div>
-                    {item.error && <p className="result-error">{item.error}</p>}
-                  </article>
-                ))}
-              </div>
-              <div className="results-footnote">
-                <span className="footnote-icon">i</span>
-                <span>
-                  Not established does not necessarily mean expressly denied.
-                </span>
+                {snapshot !== undefined && relations.length === 0 && emittedActions.length === 0 && (
+                  <div className="empty-state">
+                    <GitBranch size={19} aria-hidden="true" />
+                    <strong>No defined relations or emitted actions</strong>
+                  </div>
+                )}
+                {relations.length > 0 && (
+                  <div className="result-group">
+                    <h3>Jural relations</h3>
+                    {relations.map(([relation, status]) => (
+                      <article className="result-card" key={JSON.stringify(relation)}>
+                        <div className="result-top">
+                          <span className="result-index">{relation.jurisdiction}</span>
+                          <StatusBadge status={status} />
+                        </div>
+                        <div className="result-relation"><FormattedParts parts={formatRelationParts(relation)} /></div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+                {emittedActions.length > 0 && (
+                  <div className="result-group">
+                    <h3>Institutional actions</h3>
+                    {emittedActions.map(action => (
+                      <article className="result-card" key={JSON.stringify(action)}>
+                        <div className="result-top">
+                          <span className="result-index emitted-label"><Zap size={13} aria-hidden="true" /> Emitted</span>
+                          <StatusBadge status="T" />
+                        </div>
+                        <div className="result-relation"><FormattedParts parts={formatActionParts(action)} /></div>
+                      </article>
+                    ))}
+                  </div>
+                )}
               </div>
             </section>
           </div>
         </div>
       </main>
-      {helpOpen && (
-        <div className="modal-backdrop" onClick={() => setHelpOpen(false)}>
-          <section
-            className="help-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="help-title"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="help-top">
-              <div>
-                <div className="eyebrow">REFERENCE</div>
-                <h2 id="help-title">H-KM3 syntax</h2>
-              </div>
-              <button
-                className="close-button"
-                onClick={() => setHelpOpen(false)}
-                aria-label="Close syntax guide"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <p>
-              Define names and jurisdictions on the left. On the right, supply
-              observations and ask about relations. Commands run from top to
-              bottom.
-            </p>
-            <div className="help-block">
-              <span>DECLARE</span>
-              <code>
-                {
-                  'seller : Agent\ndelivery = atom("deliver-goods", Some(seller))\n\ncontract = Jurisdiction {\n  id = "contract", priority = 1,\n  rules = { Rule { ... } }\n}'
-                }
-              </code>
-            </div>
-            <div className="help-block">
-              <span>OBSERVE &amp; QUERY</span>
-              <code>
-                {
-                  'observe(delivery, true)\nquery(JuralRelation {\n  type = Duty, action = delivery,\n  holder = seller, counterparty = buyer,\n  jurisdiction = "contract"\n})'
-                }
-              </code>
-            </div>
-            <p className="help-note">
-              Actions: <code>atom</code>, <code>joint</code>,{" "}
-              <code>elective</code>, <code>negate</code>. Conditions:{" "}
-              <code>Always</code>, <code>Never</code>,{" "}
-              <code>requireAction</code>, <code>requireRelation</code>,{" "}
-              <code>and_K</code>, <code>or_K</code>, <code>not_M3</code>. Only
-              atomic actions can be observed.
-            </p>
-          </section>
+      <dialog className="help-modal" ref={helpRef} aria-labelledby="help-title">
+        <div className="help-top">
+          <h2 id="help-title">HMC syntax</h2>
+          <button type="button" className="close-button" onClick={() => helpRef.current?.close()} aria-label="Close syntax guide">
+            <X size={18} aria-hidden="true" />
+          </button>
         </div>
-      )}
+        <p>Write the rules on the left. Toggle the required facts on the right to update the snapshot.</p>
+        <div className="help-block">
+          <span>Actions</span>
+          <code>{'carrier : Agent = "Freight carrier"\ndelivery = atom("deliver goods", Anyone, World)'}</code>
+        </div>
+        <p><code>Anyone</code> is an actor pattern. Select a concrete actor from the rules when the observation panel asks who performed the deed. <code>World</code> is a grounding for physical reality or an actor for a natural event.</p>
+        <div className="help-block">
+          <span>Rules</span>
+          <code>{'Rule {\n  priority = 20,\n  condition = requireAction(delivery),\n  conclusion = act(notice)\n}'}</code>
+        </div>
+        <p>Use <code>rel(relation)</code> to establish a jural relation and <code>act(action)</code> to emit an institutional deed. Conditions use <code>Always</code>, <code>Never</code>, <code>requireAction</code>, <code>requireRelation</code>, <code>and</code>, <code>or</code>, and <code>not</code>.</p>
+      </dialog>
     </div>
   );
 }
+
 export default App;

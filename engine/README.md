@@ -1,131 +1,106 @@
-# H-KM3 TypeScript engine
+# HMC TypeScript engine
 
-This package implements the H-KM3 Haskell engine's public syntax, validation,
-action normalization, three-valued normative logic, precedence, conflict
-resolution, joint exclusions, and queries. The public names follow the Haskell
-frontend. The TypeScript code is framework-independent and has no runtime
-package dependencies.
+This package implements the current Haskell engine for the
+Hohfeld–McCarthy Calculus (HMC). It evaluates one legal snapshot from
+registered jurisdictions and Boolean observations. Rules establish
+Hohfeldian relations or emit institutional actions during that snapshot.
 
-The original [H-KM3 frontend specification](https://github.com/titusng0110/H-KM3-Calculus/blob/main/frontend/README.md)
-describes the legal notation and mechanisms. This package uses the same
-semantics with signed 32-bit priorities and TypeScript result values.
+## Public API
 
-## Install and test
+| Operation | Result |
+| --- | --- |
+| `observe(action, occurred, context)` | A new context with the concrete fact recorded, or a validation error |
+| `validate(context)` | Success or the first validation error |
+| `queryAll(context)` | All defined, canonical relation components with status `T`, `D`, or `N`, plus the emitted institutional actions |
+| `query(context, relation)` | One `T`, `D`, `N`, or `U`, or a validation error |
+
+A result has shape `{ ok: true, value }` or `{ ok: false, error }`.
+`queryAll` returns a read-only iterable structural map with `get`,
+`has`, `size`, and ordered relation–status entries. A separately
+constructed relation with the same canonical fields works as a map key.
+Its `emittedActions` array contains the concrete deeds fired by `Act` rules
+in the current snapshot. `query` normalizes its argument and reports `NonAtomicQuery` when
+the target still splits into multiple components.
+
+```ts
+import {
+  addJurisdiction, Atom, Duty, emptyContext, observe,
+  query, queryAll, Rel, RequireAction, world,
+} from 'hmc-engine';
+
+const delivered = Atom('deliver', 'seller', world);
+const payment = {
+  relationType: Duty,
+  action: Atom('pay', 'buyer', world),
+  holder: 'buyer',
+  counterparty: 'seller',
+  jurisdiction: 'sale',
+};
+
+const context = addJurisdiction({
+  jurisdictionId: 'sale',
+  jurisdictionPriority: 10n,
+  rules: [{
+    rulePriority: 1n,
+    condition: RequireAction(delivered),
+    conclusion: Rel(payment),
+  }],
+}, emptyContext);
+
+const observed = observe(delivered, true, context);
+if (observed.ok) {
+  console.log(query(observed.value, payment)); // { ok: true, value: 'T' }
+  const snapshot = queryAll(observed.value);
+  if (snapshot.ok) console.log(snapshot.value.get(payment)); // T
+}
+```
+
+Priorities use `bigint` to retain the precision of Haskell's
+`Integer`. Atoms contain a name, actor, and grounding. Observations
+require concrete actors, with `World` available for natural events.
+`Anyone` matches concrete actors other than `World` in
+`RequireAction`. A matching deed by a delegate leaves the relation's
+holder and counterparty intact.
+
+## Evaluation and validation
+
+Action normalization uses associativity, commutativity, idempotence,
+double negation, and De Morgan duality. Joint duties and powers sever
+into their canonical components. An elective, privilege, or immunity
+keeps its own canonical action as a single position.
+
+The validator checks scope and required inputs, the observation boundary,
+priorities and dependency cycles, conclusion integrity, and institutional
+authority in that order. The evaluator uses the resulting dependency
+order to make facts emitted by `Act` available to dependent rules.
+`RequireRelation` holds at status `T`, using the component conjunction
+for joint duties and powers.
+
+Precedence compares source-jurisdiction rank before local rule priority.
+An effective direct opposite can defeat a lower rule. An exact joint
+exclusion can defeat the weakest component when stronger effective
+support supplies the other components. Tied components from the same
+rule can fall together, while independent support can keep a component
+active. A higher complete bundle can defeat the exclusion itself.
+
+## Build and conformance
+
+From this directory:
 
 ```sh
 npm ci
 npm test
+npm run test:conformance -- 50000 50000 42
 ```
 
-To compare against the included Haskell reference, install GHC and run
-`test/reference/check.sh`. The check compares 44,000 generated query outcomes
-across ordinary and densely conflicting multi-jurisdiction contexts. It
-compares successful Boolean values and validation-error categories, rather
-than error payloads. It is a finite differential test, not a proof that the
-implementations are equivalent. The copy of the Haskell source in
-`test/reference` is used only as a reference for these tests.
+The conformance runner builds the Haskell fixture generator from the
+[HMC calculus repository](https://github.com/titusng0110/Hohfeld-McCarthy-Calculus).
+It requires GHC and uses a sibling checkout named `Hohfeld-McCarthy-Calculus`
+by default. Set `HMC_ROOT` to use a different checkout.
 
-`npm run build` emits ES modules and TypeScript declarations in `dist/`.
-The package targets Node 18+ and modern browsers with `structuredClone`.
-
-## Snapshot example
-
-```ts
-import {
-  Atom, Always, RequireAction, addJurisdiction, emptyContext, observe, query,
-  type JuralRelation,
-} from 'hkm3-engine';
-
-const delivery = Atom('deliver-goods', 'seller');
-const inspection = Atom('inspect-goods', 'buyer');
-const inspectionPrivilege: JuralRelation = {
-  relationType: 'Privilege', action: inspection,
-  holder: 'buyer', counterparty: 'seller', jurisdiction: 'sale-contract',
-};
-
-let snapshot = addJurisdiction({
-  jurisdictionId: 'sale-contract', jurisdictionPriority: 1,
-  rules: [{rulePriority: 20, condition: RequireAction(delivery),
-    conclusion: inspectionPrivilege}],
-}, emptyContext);
-
-const observation = observe(delivery, true, snapshot);
-if (!observation.ok) throw new Error(observation.error.tag);
-snapshot = observation.value;
-const answer = query(snapshot, inspectionPrivilege);
-if (!answer.ok) throw new Error(answer.error.tag);
-console.log(answer.value); // true
-```
-
-`addJurisdiction` returns a new context and replaces a jurisdiction with the
-same ID. `observe` returns a new context in a `Result` and replaces any prior
-observation for that exact atom. Registering a jurisdiction copies its data,
-so subsequent edits to the supplied object do not change the snapshot. Treat
-contexts and their members as read-only.
-
-## Public API
-
-- Actions: `Atom(name, agent?)`, `Joint(left, right)`,
-  `Elective(left, right)`, `Negate(action)`. An omitted or `null` agent means
-  no agent; an agent's name forms part of atomic identity.
-- Relations: `JuralRelation` records with `relationType` (`'Duty'`,
-  `'Privilege'`, `'Power'`, or `'Immunity'`), `action`, `holder`,
-  `counterparty`, and target `jurisdiction`.
-- Conditions: `Always`, `Never`, `RequireAction(action)`,
-  `RequireRelation(relation)`, `AndK(left, right)`, `OrK(left, right)`, and
-  `NotM3(condition)`.
-- Rules: records with `rulePriority`, `condition`, and `conclusion`.
-  Jurisdictions: records with `jurisdictionId`, `jurisdictionPriority`, and a
-  finite array of `rules`. Exact duplicate rules count as one rule.
-- Context and evaluation: `emptyContext`, `addJurisdiction`, `observe`,
-  `validate`, `query`, and `evalElement`. `query` and `evalElement` validate
-  the entire context before evaluating their argument.
-- Logic and equivalence: `T`, `F`, `U`, `notM3`, `andK`, `orK`, `condM3`,
-  and `equivalentAction`.
-
-`observe`, `validate`, `query`, and `evalElement` return a discriminated
-`Result`: `{ok: true, value}` or `{ok: false, error}`. `validate` succeeds with
-`value: undefined`. Errors carry a `tag` and relevant data. Observation can
-return `NonAtomicObservation`; validation can return `DuplicatePriority`,
-`DuplicateJurisdictionPriority`, `UnknownJurisdiction`, `CyclicDependencies`,
-`MissingObservations`, or `InconsistentDuties`.
-
-Priorities are JavaScript numbers restricted to signed 32-bit integers:
-`-2147483648` through `2147483647`. `addJurisdiction` throws `RangeError` if
-its jurisdiction priority or any rule priority is outside that range or is not
-an integer. This bound is the intended difference from the Haskell engine's
-unbounded `Integer` priorities. `observe` throws `TypeError` if a JavaScript
-caller supplies a value other than a Boolean.
-
-## Evaluation and invariants
-
-A context represents one exact moment. Only atoms can be observed, and their
-observations and successful `query` results are Boolean. Compound factual
-actions are calculated from atomic observations. There is no pending or
-latency value. The internal `U` means normative abstention, not a third factual
-value. An error is not a false query answer. Every atom appearing in any
-registered `RequireAction` must be observed, including atoms in inactive
-branches. Actions mentioned only in conclusions, relation prerequisites, or
-queries need no observation on that account.
-
-Jurisdiction priorities are unique across the registry; distinct rules in the
-same source jurisdiction have unique local priorities. Rules from any source
-jurisdiction can establish relations in a different registered target
-jurisdiction. Precedence is lexicographic: the higher source jurisdiction
-priority wins first, followed by the local rule priority. All referenced target
-jurisdictions must be registered.
-
-The extended dependency graph includes relation prerequisites and possible
-defeat paths and must be acyclic. Prerequisite matching deliberately ignores
-parties and includes all condition branches; this structural check can reject
-cycles that a particular snapshot would not activate. Validation checks for
-opposing established duties after resolving priorities.
-
-Affirmative joint duties and powers cover their joint components; elective
-actions remain whole. Exact joint denials remain exact. An exclusion can be
-defeated by effective higher-ranked component support, or can defeat a
-lower-ranked component when the remaining components have qualifying support.
-Only effective rules defeat other rules, so an earlier rule can revive when
-its defeater is itself defeated. A joint query checks an effective exact denial
-before combining component outcomes; its Boolean answer is not always the
-conjunction of the individual component answers.
+The three optional arguments select the structured count, random count,
+and seed. With no arguments it runs 50,000 structured and 50,000
+randomized cases using a printed seed. For each case it compares the
+observation updates, complete legal snapshot, targeted query results, and
+exact validation diagnostics with Haskell. Random cases include both raw
+inputs and inputs supplied with prerequisite definitions and facts.

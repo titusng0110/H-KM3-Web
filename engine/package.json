@@ -1,13 +1,28 @@
 {
-  "name": "hkm3-engine",
+  "name": "hmc-engine",
   "version": "0.1.0",
-  "description": "Snapshot-based H-KM3 legal reasoning engine",
+  "description": "TypeScript engine for Hohfeld-McCarthy Calculus (HMC) snapshots",
   "type": "module",
-  "exports": {".": {"types": "./dist/index.d.ts", "import": "./dist/index.js"}},
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
   "types": "./dist/index.d.ts",
-  "files": ["dist"],
-  "scripts": {"build": "tsc -p tsconfig.json", "test": "npm run build && node --test test/*.test.mjs"},
-  "devDependencies": {"typescript": "^5.9.3"},
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "test:conformance": "sh test/reference/check.sh"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  },
   "license": "MIT",
-  "engines": {"node": ">=18"}
+  "engines": {
+    "node": ">=18"
+  }
 }

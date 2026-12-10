@@ -1,45 +1,38 @@
 import {
-  Atom,
-  Joint,
-  Elective,
-  Negate,
+  Act,
+  addJurisdiction,
   Always,
+  And,
+  anyone,
+  Atom,
+  Elective,
+  emptyContext,
+  Joint,
+  Negate,
   Never,
+  Not,
+  Or,
+  Rel,
   RequireAction,
   RequireRelation,
-  AndK,
-  OrK,
-  NotM3,
-  addJurisdiction,
-  emptyContext,
-  observe,
-  query,
+  world,
   type Action,
+  type AtomicAction,
+  type Conclusion,
+  type Context,
   type Element,
   type JuralRelation,
   type Jurisdiction,
+  type Result,
   type Rule,
-  type Context,
   type ValidationError,
-} from "hkm3-engine";
+} from "hmc-engine";
 
 export interface Diagnostic {
-  panel: "rules" | "snapshot";
-  line: number;
-  column: number;
   message: string;
-}
-export interface QueryResult {
-  relation: JuralRelation;
-  established?: boolean;
-  error?: string;
-  line: number;
-}
-export interface RunResult {
-  results: QueryResult[];
-  diagnostics: Diagnostic[];
-  jurisdictionCount: number;
-  observationCount: number;
+  code?: ValidationError["tag"];
+  line?: number;
+  column?: number;
 }
 
 type TokenKind = "name" | "string" | "number" | "symbol" | "eof";
@@ -179,9 +172,9 @@ const elementTags = new Set([
   "Never",
   "RequireAction",
   "RequireRelation",
-  "AndK",
-  "OrK",
-  "NotM3",
+  "And",
+  "Or",
+  "Not",
 ]);
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -197,6 +190,8 @@ const isRelation = (value: unknown): value is JuralRelation =>
   "counterparty" in value &&
   "jurisdiction" in value &&
   "action" in value;
+const isConclusion = (value: unknown): value is Conclusion =>
+  isObject(value) && (value.tag === "Rel" || value.tag === "Act");
 const isRule = (value: unknown): value is Rule =>
   isObject(value) &&
   "rulePriority" in value &&
@@ -209,6 +204,7 @@ const isJurisdiction = (value: unknown): value is Jurisdiction =>
   "rules" in value;
 
 class Parser {
+  readonly concreteActors = new Set<string>();
   private tokens: Token[];
   private index = 0;
   constructor(
@@ -286,6 +282,9 @@ class Parser {
     for (const key of Object.keys(fields))
       if (!allowed.includes(key)) this.fail(`Unknown field '${key}'.`);
   }
+  private registerActor(actor: string): void {
+    if (actor !== "" && actor !== anyone && actor !== world) this.concreteActors.add(actor);
+  }
   private relation(fields: FieldMap): JuralRelation {
     this.rejectExtra(fields, [
       "type",
@@ -314,6 +313,8 @@ class Parser {
         typeof jurisdiction === "string",
       "Relation holder, counterparty, and jurisdiction must be names or strings.",
     );
+    this.registerActor(holder);
+    this.registerActor(counterparty);
     return { relationType: type, action, holder, counterparty, jurisdiction };
   }
   private rule(fields: FieldMap): Rule {
@@ -327,19 +328,16 @@ class Parser {
       condition = this.field(fields, "condition"),
       conclusion = this.field(fields, "conclusion");
     this.require(
-      typeof priority === "number" &&
-        Number.isInteger(priority) &&
-        priority >= -2147483648 &&
-        priority <= 2147483647,
-      "Rule priority must be a signed 32-bit integer.",
+      typeof priority === "bigint",
+      "Rule priority must be an integer.",
     );
     this.require(
       isElement(condition),
       "Rule condition must be an element, such as Always or requireAction(...).",
     );
     this.require(
-      isRelation(conclusion),
-      "Rule conclusion must be a JuralRelation.",
+      isConclusion(conclusion),
+      "Rule conclusion must use rel(relation) or act(action).",
     );
     return { rulePriority: priority, condition, conclusion };
   }
@@ -356,11 +354,8 @@ class Parser {
       rules = this.field(fields, "rules");
     this.require(typeof id === "string", "Jurisdiction id must be a string.");
     this.require(
-      typeof priority === "number" &&
-        Number.isInteger(priority) &&
-        priority >= -2147483648 &&
-        priority <= 2147483647,
-      "Jurisdiction priority must be a signed 32-bit integer.",
+      typeof priority === "bigint",
+      "Jurisdiction priority must be an integer.",
     );
     this.require(
       Array.isArray(rules) && rules.every(isRule),
@@ -378,19 +373,25 @@ class Parser {
       return args;
     };
     switch (name.toLowerCase()) {
-      case "some": {
-        const value = one();
-        this.require(typeof value === "string", "Some expects an agent.");
-        return value;
-      }
       case "atom": {
-        const [text, agent] = two();
+        this.require(args.length === 3, "atom expects a name, an actor, and a grounding.");
+        const [name, actor, grounding] = args;
         this.require(
-          typeof text === "string" &&
-            (typeof agent === "string" || agent === null),
-          "atom expects a string and Some(agent) or None.",
+          typeof name === "string" && typeof actor === "string" && typeof grounding === "string",
+          "atom expects a name, an actor, and a grounding.",
         );
-        return Atom(text, agent);
+        this.registerActor(actor);
+        return Atom(name, actor, grounding);
+      }
+      case "rel": {
+        const relation = one();
+        this.require(isRelation(relation), "rel expects a JuralRelation.");
+        return Rel(relation);
+      }
+      case "act": {
+        const action = one();
+        this.require(isAction(action), "act expects an action.");
+        return Act(action);
       }
       case "joint":
       case "elective": {
@@ -416,22 +417,19 @@ class Parser {
         this.require(isRelation(r), "requireRelation expects a JuralRelation.");
         return RequireRelation(r);
       }
-      case "and_k":
-      case "andk":
-      case "or_k":
-      case "ork": {
+      case "and":
+      case "or": {
         const [a, b] = two();
         this.require(
           isElement(a) && isElement(b),
           `${name} expects two conditions.`,
         );
-        return name.toLowerCase().startsWith("and") ? AndK(a, b) : OrK(a, b);
+        return name.toLowerCase() === "and" ? And(a, b) : Or(a, b);
       }
-      case "not_m3":
-      case "notm3": {
-        const a = one();
-        this.require(isElement(a), "not_M3 expects a condition.");
-        return NotM3(a);
+      case "not": {
+        const condition = one();
+        this.require(isElement(condition), "not expects a condition.");
+        return Not(condition);
       }
       default:
         this.fail(`Unknown constructor '${name}'.`);
@@ -440,7 +438,7 @@ class Parser {
   private expression(): unknown {
     if (this.current.kind === "string")
       return JSON.parse(this.next().text) as string;
-    if (this.current.kind === "number") return Number(this.next().text);
+    if (this.current.kind === "number") return BigInt(this.next().text);
     if (this.at("{")) return this.collection();
     if (this.current.kind !== "name") this.fail("Expected a value.");
     const name = this.next().text;
@@ -460,9 +458,8 @@ class Parser {
       this.expect(")");
       return this.call(name, args);
     }
-    if (name === "true") return true;
-    if (name === "false") return false;
-    if (name === "None") return null;
+    if (name === "World") return world;
+    if (name === "Anyone") return anyone;
     if (name === "Always") return Always;
     if (name === "Never") return Never;
     if (
@@ -480,13 +477,18 @@ class Parser {
       this.separator();
       if (this.current.kind === "eof") break;
       const name = this.expectName();
+      if (name.text === world || name.text === anyone)
+        throw new LanguageError(`'${name.text}' is a reserved actor keyword.`, name);
       if (this.take(":")) {
         const type = this.expectName().text;
         if (type !== "Agent")
-          this.fail("Only Agent declarations without a value are supported.");
+          this.fail("Only Agent type annotations are supported.");
         if (this.environment.has(name.text))
           this.fail(`Name '${name.text}' is already defined.`);
-        this.environment.set(name.text, name.text);
+        const actor = this.take("=") ? this.expression() : name.text;
+        this.require(typeof actor === "string", "An Agent must be a name or a string.");
+        this.environment.set(name.text, actor);
+        this.registerActor(actor);
       } else {
         this.expect("=");
         if (this.environment.has(name.text))
@@ -500,133 +502,34 @@ class Parser {
     }
     return this.context;
   }
-  commands(): { context: Context; results: QueryResult[] } {
-    const results: QueryResult[] = [];
-    while (true) {
-      this.separator();
-      if (this.current.kind === "eof") break;
-      const command = this.expectName();
-      if (command.text !== "observe" && command.text !== "query")
-        this.fail(
-          `Unknown command '${command.text}'. Use observe(...) or query(...).`,
-        );
-      this.expect("(");
-      const first = this.expression();
-      if (command.text === "observe") {
-        this.expect(",");
-        const value = this.expression();
-        this.expect(")");
-        this.require(
-          isAction(first) && typeof value === "boolean",
-          "observe expects an atomic action and true or false.",
-        );
-        const observed = observe(first, value, this.context);
-        if (!observed.ok)
-          throw new LanguageError(
-            "Only atomic actions can be observed.",
-            command,
-          );
-        this.context = observed.value;
-      } else {
-        this.expect(")");
-        this.require(isRelation(first), "query expects a JuralRelation.");
-        const answer = query(this.context, first);
-        results.push(
-          answer.ok
-            ? { relation: first, established: answer.value, line: command.line }
-            : {
-                relation: first,
-                error: formatError(answer.error),
-                line: command.line,
-              },
-        );
-      }
-      this.separator();
+}
+
+export interface ParsedDefinitions {
+  context: Context;
+  namedAtoms: readonly AtomicAction[];
+  concreteActors: readonly string[];
+}
+
+export function parseDefinitions(source: string): Result<ParsedDefinitions, Diagnostic> {
+  try {
+    const bindings = new Map<string, unknown>();
+    const parser = new Parser(source, bindings, emptyContext);
+    const context = parser.definitions();
+    const namedAtoms = [...bindings.values()].filter((value): value is AtomicAction =>
+      isAction(value) && value.tag === "Atom");
+    const concreteActors = [...parser.concreteActors].filter(actor =>
+      !context.jurisdictionRegistry.has(actor));
+    return { ok: true, value: { context, namedAtoms, concreteActors } };
+  } catch (error) {
+    if (error instanceof LanguageError) {
+      return {
+        ok: false,
+        error: { message: error.message, line: error.token.line, column: error.token.column },
+      };
     }
-    return { context: this.context, results };
-  }
-}
-function formatError(error: ValidationError): string {
-  switch (error.tag) {
-    case "DuplicatePriority":
-      return `Rule priority ${error.priority} is repeated in jurisdiction "${error.jurisdictionId}".`;
-    case "DuplicateJurisdictionPriority":
-      return `Jurisdiction priority ${error.priority} is repeated.`;
-    case "UnknownJurisdiction":
-      return `Jurisdiction "${error.jurisdictionId}" is not registered.`;
-    case "CyclicDependencies":
-      return `Cyclic rule dependencies: ${error.ruleIds.map(([j, p]) => `${j} / ${p}`).join(", ")}.`;
-    case "MissingObservations":
-      return `Missing observations: ${error.actions.map(formatAction).join(", ")}.`;
-    case "InconsistentDuties":
-      return `Inconsistent duties: ${formatAction(error.duty.action)} and ${formatAction(error.oppositeDuty.action)}.`;
-  }
-}
-export function formatAction(action: Action): string {
-  switch (action.tag) {
-    case "Atom":
-      return action.agent === null
-        ? action.name
-        : `${action.name} (${action.agent})`;
-    case "Negate":
-      return `not ${formatAction(action.action)}`;
-    case "Joint":
-      return `(${formatAction(action.left)} and ${formatAction(action.right)})`;
-    case "Elective":
-      return `(${formatAction(action.left)} or ${formatAction(action.right)})`;
-  }
-}
-export function runSnapshot(
-  rulesSource: string,
-  snapshotSource: string,
-): RunResult {
-  const environment = new Map<string, unknown>();
-  let context = emptyContext;
-  try {
-    context = new Parser(rulesSource, environment, context).definitions();
-  } catch (error) {
     return {
-      results: [],
-      diagnostics: [diagnostic(error, "rules")],
-      jurisdictionCount: 0,
-      observationCount: 0,
+      ok: false,
+      error: { message: error instanceof Error ? error.message : "Could not parse the rules." },
     };
   }
-  try {
-    const execution = new Parser(
-      snapshotSource,
-      environment,
-      context,
-    ).commands();
-    context = execution.context;
-    return {
-      results: execution.results,
-      diagnostics: [],
-      jurisdictionCount: context.jurisdictionRegistry.size,
-      observationCount: context.observations.size,
-    };
-  } catch (error) {
-    return {
-      results: [],
-      diagnostics: [diagnostic(error, "snapshot")],
-      jurisdictionCount: context.jurisdictionRegistry.size,
-      observationCount: context.observations.size,
-    };
-  }
-}
-function diagnostic(error: unknown, panel: Diagnostic["panel"]): Diagnostic {
-  if (error instanceof LanguageError)
-    return {
-      panel,
-      line: error.token.line,
-      column: error.token.column,
-      message: error.message,
-    };
-  return {
-    panel,
-    line: 1,
-    column: 1,
-    message:
-      error instanceof Error ? error.message : "An unexpected error occurred.",
-  };
 }

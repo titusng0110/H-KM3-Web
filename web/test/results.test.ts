@@ -1,76 +1,40 @@
+import { Atom, Elective, Joint, Negate, world, anyone, type JuralRelation } from "hmc-engine";
 import { describe, expect, it } from "vitest";
-import { Atom, Elective, Joint, Negate, type JuralRelation } from "hkm3-engine";
-import { formatRelation, formatRelationParts } from "../src/results";
+import { formatAction, formatActionParts, formatRelation, formatRelationParts, statusLabels } from "../src/results";
 
-const power = (action: JuralRelation["action"]): JuralRelation => ({
-  relationType: "Power",
-  action,
-  holder: "buyer",
-  counterparty: "seller",
-  jurisdiction: "sale-contract",
-});
+describe("snapshot result formatting", () => {
+  it("shows only the names of defined TDNU statuses", () => {
+    expect(statusLabels).toEqual({ T: "Active", D: "Defeated", N: "Dormant" });
+  });
 
-describe("query result descriptions", () => {
-  it("names the holder, counterparty and explicit action actor", () => {
-    expect(formatRelation(power(Atom("reject-goods", "buyer")))).toBe(
-      "Power of buyer against seller to let buyer reject-goods",
-    );
-    expect(formatRelation(power(Atom("inspect-goods", "inspector")))).toBe(
-      "Power of buyer against seller to let inspector inspect-goods",
-    );
+  it("identifies the actor and grounding of an institutional deed", () => {
+    expect(formatActionParts(Atom("record receipt", "sale", "sale"))).toEqual([
+      { kind: "action", text: "record receipt" },
+      { kind: "text", text: " by " },
+      { kind: "agent", text: "sale" },
+      { kind: "text", text: " in " },
+      { kind: "grounding", text: "sale" },
+    ]);
   });
-  it("shows anyone for an action with no specified actor", () => {
-    expect(formatRelation(power(Atom("inspect", null)))).toBe(
-      "Power of buyer against seller to let anyone inspect",
-    );
+
+  it("keeps actors and grounds distinct inside compound actions", () => {
+    const delivery = Atom("deliver", anyone, world);
+    const approve = Atom("approve", "council", "council");
+    const stamp = Atom("stamp", "clerk", "council");
+    expect(formatAction(Negate(Joint(delivery, Elective(approve, stamp)))))
+      .toBe("not (deliver by Anyone in World and (approve by council in council or stamp by clerk in council))");
   });
-  it("marks each relation type, agent and action without confusing repeated names", () => {
-    const parts = formatRelationParts(
-      power(Joint(Atom("deliver", "seller"), Atom("inspect", "buyer"))),
-    );
-    expect(
-      parts.filter((part) => part.kind === "type").map((part) => part.text),
-    ).toEqual(["Power"]);
-    expect(
-      parts.filter((part) => part.kind === "agent").map((part) => part.text),
-    ).toEqual(["buyer", "seller", "seller", "buyer"]);
-    expect(
-      parts.filter((part) => part.kind === "action").map((part) => part.text),
-    ).toEqual(["deliver", "inspect"]);
-    expect(parts.map((part) => part.text).join("")).toBe(
-      "Power of buyer against seller to let (seller deliver and buyer inspect)",
-    );
-    expect(
-      formatRelationParts(power(Atom("inspect", null)))
-        .filter((part) => part.kind === "agent")
-        .map((part) => part.text),
-    ).toEqual(["buyer", "seller", "anyone"]);
-  });
-  it("preserves distinct actors and logical structure in compound actions", () => {
-    expect(
-      formatRelation(
-        power(Joint(Atom("deliver", "seller"), Atom("inspect", "buyer"))),
-      ),
-    ).toBe(
-      "Power of buyer against seller to let (seller deliver and buyer inspect)",
-    );
-    expect(
-      formatRelation(
-        power(
-          Elective(Atom("deliver", null), Negate(Atom("inspect", "buyer"))),
-        ),
-      ),
-    ).toBe(
-      "Power of buyer against seller to let (anyone deliver or not buyer inspect)",
-    );
-  });
-  it("uses neutral wording for duties, privileges and immunities", () => {
-    for (const relationType of ["Duty", "Privilege", "Immunity"] as const) {
-      expect(
-        formatRelation({ ...power(Atom("pay", "buyer")), relationType }),
-      ).toBe(
-        `${relationType} of buyer against seller in relation to buyer pay`,
-      );
-    }
+
+  it("keeps the relation parties distinct from the action performer", () => {
+    const relation: JuralRelation = {
+      relationType: "Duty",
+      action: Atom("deliver", anyone, world),
+      holder: "seller",
+      counterparty: "buyer",
+      jurisdiction: "sale",
+    };
+    expect(formatRelation(relation)).toBe("Duty of seller against buyer · deliver by Anyone in World");
+    expect(formatRelationParts(relation).filter(part => part.kind === "agent").map(part => part.text))
+      .toEqual(["seller", "buyer", "Anyone"]);
   });
 });

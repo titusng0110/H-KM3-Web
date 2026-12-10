@@ -1,7 +1,6 @@
-# H-KM3 Web
+# HMC-Web
 
-An interactive legal reasoning workspace and TypeScript implementation of the
-H-KM3 engine.
+A web workspace with a TypeScript engine for the Hohfeld-McCarthy Calculus (HMC).
 
 - [Web workspace and syntax guide](web/README.md)
 - [Engine API, invariants, and tests](engine/README.md)

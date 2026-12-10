@@ -1,114 +1,156 @@
-/** The public vocabulary of a single H-KM3 snapshot. */
+/** The public vocabulary of one HMC snapshot. */
 export type Agent = string;
 export type JurisdictionId = string;
-/** A signed 32-bit integer, checked when a jurisdiction is registered. */
-export type Priority = number;
+export type Priority = bigint;
+export type RuleId = readonly [JurisdictionId, Priority];
+
+export const world = 'World';
+export const anyone = 'Anyone';
+
+export function matchesAgent(pattern: Agent, actual: Agent): boolean {
+  if (pattern === anyone && actual !== world) return true;
+  return pattern === actual;
+}
+
+export interface AtomicAction {
+  readonly tag: 'Atom';
+  readonly name: string;
+  readonly actor: Agent;
+  readonly grounding: JurisdictionId;
+}
 
 export type Action =
-  | { readonly tag: 'Atom'; readonly name: string; readonly agent: Agent | null }
-  | { readonly tag: 'Joint' | 'Elective'; readonly left: Action; readonly right: Action }
+  | AtomicAction
+  | { readonly tag: 'Joint'; readonly left: Action; readonly right: Action }
+  | { readonly tag: 'Elective'; readonly left: Action; readonly right: Action }
   | { readonly tag: 'Negate'; readonly action: Action };
-export const Atom = (name: string, agent: Agent | null = null): Action => ({tag: 'Atom', name, agent});
-export const Joint = (left: Action, right: Action): Action => ({tag: 'Joint', left, right});
-export const Elective = (left: Action, right: Action): Action => ({tag: 'Elective', left, right});
-export const Negate = (action: Action): Action => ({tag: 'Negate', action});
+
+export const Atom = (name: string, actor: Agent, grounding: JurisdictionId): AtomicAction =>
+  ({ tag: 'Atom', name, actor, grounding });
+export const Joint = (left: Action, right: Action): Action => ({ tag: 'Joint', left, right });
+export const Elective = (left: Action, right: Action): Action => ({ tag: 'Elective', left, right });
+export const Negate = (action: Action): Action => ({ tag: 'Negate', action });
+
 export type HohfeldianType = 'Duty' | 'Privilege' | 'Power' | 'Immunity';
 export const Duty = 'Duty', Privilege = 'Privilege', Power = 'Power', Immunity = 'Immunity';
+
 export interface JuralRelation {
-  readonly relationType: HohfeldianType; readonly action: Action; readonly holder: Agent;
-  readonly counterparty: Agent; readonly jurisdiction: JurisdictionId;
+  readonly relationType: HohfeldianType;
+  readonly action: Action;
+  readonly holder: Agent;
+  readonly counterparty: Agent;
+  readonly jurisdiction: JurisdictionId;
 }
+
 export type Element =
-  | { readonly tag: 'Always' | 'Never' }
+  | { readonly tag: 'Always' }
+  | { readonly tag: 'Never' }
   | { readonly tag: 'RequireAction'; readonly action: Action }
   | { readonly tag: 'RequireRelation'; readonly relation: JuralRelation }
-  | { readonly tag: 'AndK' | 'OrK'; readonly left: Element; readonly right: Element }
-  | { readonly tag: 'NotM3'; readonly condition: Element };
-export const Always: Element = {tag: 'Always'};
-export const Never: Element = {tag: 'Never'};
-export const RequireAction = (action: Action): Element => ({tag: 'RequireAction', action});
-export const RequireRelation = (relation: JuralRelation): Element => ({tag: 'RequireRelation', relation});
-export const AndK = (left: Element, right: Element): Element => ({tag: 'AndK', left, right});
-export const OrK = (left: Element, right: Element): Element => ({tag: 'OrK', left, right});
-export const NotM3 = (condition: Element): Element => ({tag: 'NotM3', condition});
-export interface Rule { readonly rulePriority: Priority; readonly condition: Element; readonly conclusion: JuralRelation }
-/** Rules are a finite set; exact duplicates are collapsed at registration. */
-export interface Jurisdiction { readonly jurisdictionId: JurisdictionId; readonly jurisdictionPriority: Priority; readonly rules: readonly Rule[] }
-export type RuleId = readonly [JurisdictionId, Priority];
-export type M3 = 'T' | 'F' | 'U';
-export const T: M3 = 'T', F: M3 = 'F', U: M3 = 'U';
-export const notM3 = (x: M3): M3 => x === T ? F : x === F ? T : U;
-export const andK = (x: M3, y: M3): M3 => x === F || y === F ? F : x === T && y === T ? T : U;
-export const orK = (x: M3, y: M3): M3 => x === T || y === T ? T : x === F && y === F ? F : U;
-export const condM3 = (x: M3, whenTrue: M3, whenFalse: M3): M3 => x === T ? whenTrue : x === F ? whenFalse : U;
-export type Result<T, E> = {readonly ok: true; readonly value: T} | {readonly ok: false; readonly error: E};
-export const ok = <T>(value: T): Result<T, never> => ({ok: true, value});
-export const err = <E>(error: E): Result<never, E> => ({ok: false, error});
-export type ObservationError = {readonly tag: 'NonAtomicObservation'; readonly action: Action};
-export type ValidationError =
-  | {readonly tag: 'DuplicatePriority'; readonly jurisdictionId: JurisdictionId; readonly priority: Priority}
-  | {readonly tag: 'DuplicateJurisdictionPriority'; readonly priority: Priority}
-  | {readonly tag: 'UnknownJurisdiction'; readonly jurisdictionId: JurisdictionId}
-  | {readonly tag: 'CyclicDependencies'; readonly ruleIds: readonly RuleId[]}
-  | {readonly tag: 'MissingObservations'; readonly actions: readonly Action[]}
-  | {readonly tag: 'InconsistentDuties'; readonly duty: JuralRelation; readonly oppositeDuty: JuralRelation};
+  | { readonly tag: 'And'; readonly left: Element; readonly right: Element }
+  | { readonly tag: 'Or'; readonly left: Element; readonly right: Element }
+  | { readonly tag: 'Not'; readonly condition: Element };
 
-// Code-point ordering matches Haskell String ordering, including non-BMP text.
-export function compareString(a: string, b: string): number {
-  const x = Array.from(a, c => c.codePointAt(0)!); const y = Array.from(b, c => c.codePointAt(0)!);
-  for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i]! < y[i]! ? -1 : 1;
-  return Math.sign(x.length - y.length);
+export const Always: Element = { tag: 'Always' };
+export const Never: Element = { tag: 'Never' };
+export const RequireAction = (action: Action): Element => ({ tag: 'RequireAction', action });
+export const RequireRelation = (relation: JuralRelation): Element => ({ tag: 'RequireRelation', relation });
+export const And = (left: Element, right: Element): Element => ({ tag: 'And', left, right });
+export const Or = (left: Element, right: Element): Element => ({ tag: 'Or', left, right });
+export const Not = (condition: Element): Element => ({ tag: 'Not', condition });
+
+export type Conclusion =
+  | { readonly tag: 'Rel'; readonly relation: JuralRelation }
+  | { readonly tag: 'Act'; readonly action: Action };
+
+export const Rel = (relation: JuralRelation): Conclusion => ({ tag: 'Rel', relation });
+export const Act = (action: Action): Conclusion => ({ tag: 'Act', action });
+
+export interface Rule {
+  readonly rulePriority: Priority;
+  readonly condition: Element;
+  readonly conclusion: Conclusion;
 }
-const actionRank = {Atom: 0, Joint: 1, Elective: 2, Negate: 3} as const;
-export function compareAction(a: Action, b: Action): number {
-  const rank = actionRank[a.tag] - actionRank[b.tag]; if (rank) return rank;
-  if (a.tag === 'Atom' && b.tag === 'Atom') return compareString(a.name, b.name) ||
-    (a.agent === null ? b.agent === null ? 0 : -1 : b.agent === null ? 1 : compareString(a.agent, b.agent));
-  if ((a.tag === 'Joint' || a.tag === 'Elective') && (b.tag === 'Joint' || b.tag === 'Elective'))
-    return compareAction(a.left, b.left) || compareAction(a.right, b.right);
-  if (a.tag === 'Negate' && b.tag === 'Negate') return compareAction(a.action, b.action);
-  throw new Error('unreachable action comparison');
+
+/** Exact duplicate rules are treated as one rule. */
+export interface Jurisdiction {
+  readonly jurisdictionId: JurisdictionId;
+  readonly jurisdictionPriority: Priority;
+  readonly rules: readonly Rule[] | ReadonlySet<Rule>;
 }
-export const sameAction = (a: Action, b: Action): boolean => compareAction(a, b) === 0;
-export function jointComponents(a: Action): Action[] { return a.tag === 'Joint' ? [...jointComponents(a.left), ...jointComponents(a.right)] : [a]; }
-function electiveComponents(a: Action): Action[] { return a.tag === 'Elective' ? [...electiveComponents(a.left), ...electiveComponents(a.right)] : [a]; }
-function combine(kind: 'Joint' | 'Elective', a: Action, b: Action): Action {
-  const components = (kind === 'Joint' ? [...jointComponents(a), ...jointComponents(b)] : [...electiveComponents(a), ...electiveComponents(b)]).sort(compareAction);
-  const unique = components.filter((value, index) => index === 0 || !sameAction(value, components[index - 1]!));
-  return unique.slice(0, -1).reduceRight<Action>((right, left) => kind === 'Joint' ? Joint(left, right) : Elective(left, right), unique[unique.length - 1]!);
-}
-export function negateAction(action: Action): Action {
-  switch (action.tag) {
-    case 'Atom': return Negate(action);
-    case 'Negate': return action.action;
-    case 'Joint': return combine('Elective', negateAction(action.left), negateAction(action.right));
-    case 'Elective': return combine('Joint', negateAction(action.left), negateAction(action.right));
+
+/** Map lookups compare value keys structurally, including across freshly constructed objects. */
+export class StructuralMap<K, V> implements Iterable<readonly [K, V]> {
+  private readonly entriesByKey = new Map<string, readonly [K, V]>();
+
+  constructor(
+    private readonly keyOf: (key: K) => string,
+    entries: Iterable<readonly [K, V]> = [],
+  ) {
+    for (const entry of entries) this.entriesByKey.set(keyOf(entry[0]), entry);
+  }
+
+  get size(): number { return this.entriesByKey.size; }
+  has(key: K): boolean { return this.entriesByKey.has(this.keyOf(key)); }
+  get(key: K): V | undefined { return this.entriesByKey.get(this.keyOf(key))?.[1]; }
+  entries(): IterableIterator<readonly [K, V]> { return this.entriesByKey.values(); }
+  [Symbol.iterator](): IterableIterator<readonly [K, V]> { return this.entries(); }
+  *keys(): IterableIterator<K> {
+    for (const [key] of this) yield key;
+  }
+  *values(): IterableIterator<V> {
+    for (const [, value] of this) yield value;
   }
 }
-export function normalizeAction(action: Action): Action {
-  switch (action.tag) {
-    case 'Atom': return action;
-    case 'Negate': return negateAction(normalizeAction(action.action));
-    case 'Joint': case 'Elective': return combine(action.tag, normalizeAction(action.left), normalizeAction(action.right));
-  }
+
+export interface Context {
+  readonly jurisdictionRegistry: ReadonlyMap<JurisdictionId, Jurisdiction>;
+  readonly observations: ReadonlyMap<Action, boolean> | StructuralMap<Action, boolean>;
 }
-export const equivalentAction = (a: Action, b: Action): boolean => sameAction(normalizeAction(a), normalizeAction(b));
-/** Structural key; constructors are encoded explicitly so object property order is irrelevant. */
-export function actionKey(a: Action): string {
-  switch (a.tag) {
-    case 'Atom': return JSON.stringify(['Atom', a.name, a.agent]);
-    case 'Negate': return JSON.stringify(['Negate', actionKey(a.action)]);
-    case 'Joint': case 'Elective': return JSON.stringify([a.tag, actionKey(a.left), actionKey(a.right)]);
-  }
+
+export const emptyContext: Context = { jurisdictionRegistry: new Map(), observations: new Map() };
+
+export function addJurisdiction(jurisdiction: Jurisdiction, context: Context): Context {
+  const jurisdictionRegistry = new Map(context.jurisdictionRegistry);
+  jurisdictionRegistry.set(jurisdiction.jurisdictionId, jurisdiction);
+  return { ...context, jurisdictionRegistry };
 }
-export function relationKey(r: JuralRelation): string { return JSON.stringify([r.relationType, actionKey(r.action), r.holder, r.counterparty, r.jurisdiction]); }
-export function elementKey(e: Element): string {
-  switch(e.tag) {
-    case 'Always': case 'Never': return e.tag;
-    case 'RequireAction': return JSON.stringify([e.tag, actionKey(e.action)]);
-    case 'RequireRelation': return JSON.stringify([e.tag, relationKey(e.relation)]);
-    case 'AndK': case 'OrK': return JSON.stringify([e.tag, elementKey(e.left), elementKey(e.right)]);
-    case 'NotM3': return JSON.stringify([e.tag, elementKey(e.condition)]);
-  }
+
+export type TDNU = 'T' | 'D' | 'N' | 'U';
+export const T = 'T', D = 'D', N = 'N', U = 'U';
+
+export function andTDNU(left: TDNU, right: TDNU): TDNU {
+  if (left === U || right === U) return U;
+  if (left === N || right === N) return N;
+  if (left === D || right === D) return D;
+  return T;
 }
-export const ruleKey = (r: Rule): string => JSON.stringify([r.rulePriority, elementKey(r.condition), relationKey(r.conclusion)]);
+
+export type DefinedTDNU = Exclude<TDNU, 'U'>;
+
+export interface LegalState extends StructuralMap<JuralRelation, DefinedTDNU> {
+  readonly emittedActions: readonly AtomicAction[];
+}
+
+export type ValidationError =
+  | { readonly tag: 'UnknownJurisdiction'; readonly jurisdictionId: JurisdictionId }
+  | { readonly tag: 'NonConcreteRelationParty'; readonly relation: JuralRelation }
+  | { readonly tag: 'MissingObservations'; readonly actions: readonly Action[] }
+  | { readonly tag: 'RequiringUndefinedRelation'; readonly ruleId: RuleId; readonly relation: JuralRelation }
+  | { readonly tag: 'NonAtomicObservation'; readonly action: Action }
+  | { readonly tag: 'NonConcreteObservation'; readonly action: Action }
+  | { readonly tag: 'ContentiousObservation'; readonly ruleId: RuleId; readonly action: Action }
+  | { readonly tag: 'DuplicateJurisdictionPriority'; readonly priority: Priority }
+  | { readonly tag: 'DuplicateRulePriority'; readonly jurisdictionId: JurisdictionId; readonly priority: Priority }
+  | { readonly tag: 'CyclicDependencies'; readonly ruleIds: readonly RuleId[] }
+  | { readonly tag: 'InconsistentDuties'; readonly ruleId: RuleId }
+  | { readonly tag: 'NonAtomicInstitutionalAction'; readonly ruleId: RuleId; readonly action: Action }
+  | { readonly tag: 'UnauthorizedInstitutionalAction'; readonly ruleId: RuleId; readonly action: Action }
+  | { readonly tag: 'NonAtomicQuery'; readonly relation: JuralRelation };
+
+export type Result<T, E = ValidationError> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: E };
+
+export const ok = <T>(value: T): Result<T, never> => ({ ok: true, value });
+export const err = <E>(error: E): Result<never, E> => ({ ok: false, error });

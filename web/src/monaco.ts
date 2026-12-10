@@ -9,8 +9,8 @@ let registered = false;
 export function configureLanguage(): void {
   if (registered) return;
   registered = true;
-  monaco.languages.register({ id: "hkm3" });
-  monaco.languages.setLanguageConfiguration("hkm3", {
+  monaco.languages.register({ id: "hmc" });
+  monaco.languages.setLanguageConfiguration("hmc", {
     comments: { lineComment: "--" },
     brackets: [
       ["{", "}"],
@@ -27,7 +27,7 @@ export function configureLanguage(): void {
       { open: '"', close: '"' },
     ],
   });
-  monaco.languages.setMonarchTokensProvider("hkm3", {
+  monaco.languages.setMonarchTokensProvider("hmc", {
     tokenizer: {
       root: [
         [/--.*$/, "comment"],
@@ -35,11 +35,11 @@ export function configureLanguage(): void {
         [/"(?:[^"\\]|\\.)*"/, "string"],
         [/\b(?:Jurisdiction|JuralRelation|Rule|Agent)\b/, "type"],
         [
-          /\b(?:Duty|Privilege|Power|Immunity|Always|Never|None|Some|true|false)\b/,
+          /\b(?:Duty|Privilege|Power|Immunity|Always|Never|Anyone|World)\b/,
           "keyword",
         ],
         [
-          /\b(?:atom|joint|elective|negate|requireAction|requireRelation|and_K|or_K|not_M3|observe|query)\b/,
+          /\b(?:atom|joint|elective|negate|requireAction|requireRelation|and|or|not|rel|act)\b/,
           "function",
         ],
         [/-?\d+/, "number"],
@@ -49,7 +49,7 @@ export function configureLanguage(): void {
       ],
     },
   });
-  monaco.editor.defineTheme("hkm3-dark", {
+  monaco.editor.defineTheme("hmc-dark", {
     base: "vs-dark",
     inherit: true,
     rules: [
@@ -75,7 +75,7 @@ export function configureLanguage(): void {
       "scrollbarSlider.background": "#59616b55",
     },
   });
-  monaco.languages.registerCompletionItemProvider("hkm3", {
+  monaco.languages.registerCompletionItemProvider("hmc", {
     provideCompletionItems(model, position) {
       const word = model.getWordUntilPosition(position);
       const range = {
@@ -92,7 +92,7 @@ export function configureLanguage(): void {
         ],
         [
           "Rule",
-          'Rule {\n  priority = ${1:10},\n  condition = ${2:Always},\n  conclusion = JuralRelation {\n    type = ${3:Duty}, action = $4,\n    holder = $5, counterparty = $6,\n    jurisdiction = "$7"\n  }\n}',
+          'Rule {\n  priority = ${1:10},\n  condition = ${2:Always},\n  conclusion = rel(JuralRelation {\n    type = ${3:Duty}, action = $4,\n    holder = $5, counterparty = $6,\n    jurisdiction = "$7"\n  })\n}',
           "Define a conditional rule",
         ],
         [
@@ -101,11 +101,11 @@ export function configureLanguage(): void {
           "Describe a legal relation",
         ],
         [
-          "observe",
-          "observe(${1:action}, ${2:true})",
-          "Observe an atomic action",
+          "atom",
+          'atom("${1:deed}", ${2:Anyone}, ${3:World})',
+          "Name a deed, actor, and grounding",
         ],
-        ["query", "query(${1:relation})", "Query a legal relation"],
+        ["act", "act(${1:action})", "Emit an institutional action"],
       ];
       return {
         suggestions: snippets.map(([label, insertText, detail]) => ({

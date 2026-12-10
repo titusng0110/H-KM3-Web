@@ -1,74 +1,62 @@
-import type { Action, JuralRelation } from "hkm3-engine";
+import type { Action, DefinedTDNU, JuralRelation } from "hmc-engine";
 
-export type RelationPartKind = "text" | "type" | "agent" | "action";
+export const statusLabels = {
+  T: "Active",
+  D: "Defeated",
+  N: "Dormant",
+} as const satisfies Record<DefinedTDNU, string>;
+
+export type RelationPartKind = "text" | "type" | "agent" | "action" | "grounding";
+
 export interface RelationPart {
   kind: RelationPartKind;
   text: string;
 }
 
-const part = (kind: RelationPartKind, text: string): RelationPart => ({
-  kind,
-  text,
-});
-const text = (value: string): RelationPart => part("text", value);
-const agent = (value: string | null): RelationPart =>
-  part("agent", value ?? "anyone");
+const part = (kind: RelationPartKind, text: string): RelationPart => ({ kind, text });
+const text = (value: string) => part("text", value);
+const agent = (value: string) => part("agent", value);
 
-function actionAgents(action: Action): (string | null)[] {
-  switch (action.tag) {
-    case "Atom":
-      return [action.agent];
-    case "Negate":
-      return actionAgents(action.action);
-    case "Joint":
-    case "Elective":
-      return [...actionAgents(action.left), ...actionAgents(action.right)];
-  }
-}
-
-function actionParts(action: Action, includeAgents: boolean): RelationPart[] {
+export function formatActionParts(action: Action): RelationPart[] {
   switch (action.tag) {
     case "Atom":
       return [
-        ...(includeAgents ? [agent(action.agent), text(" ")] : []),
         part("action", action.name),
+        text(" by "),
+        agent(action.actor),
+        text(" in "),
+        part("grounding", action.grounding),
       ];
     case "Negate":
-      return [text("not "), ...actionParts(action.action, includeAgents)];
+      return [text("not "), ...formatActionParts(action.action)];
     case "Joint":
     case "Elective":
       return [
         text("("),
-        ...actionParts(action.left, includeAgents),
+        ...formatActionParts(action.left),
         text(action.tag === "Joint" ? " and " : " or "),
-        ...actionParts(action.right, includeAgents),
+        ...formatActionParts(action.right),
         text(")"),
       ];
   }
 }
 
-/** Keep each party and atomic action distinct, including in compound terms. */
+export function formatAction(action: Action): string {
+  return formatActionParts(action).map(item => item.text).join("");
+}
+
 export function formatRelationParts(relation: JuralRelation): RelationPart[] {
-  const agents = [...new Set(actionAgents(relation.action))];
-  const action =
-    agents.length === 1
-      ? [agent(agents[0]!), text(" "), ...actionParts(relation.action, false)]
-      : actionParts(relation.action, true);
-  const connection =
-    relation.relationType === "Power" ? " to let " : " in relation to ";
   return [
     part("type", relation.relationType),
     text(" of "),
     agent(relation.holder),
     text(" against "),
     agent(relation.counterparty),
-    text(connection),
-    ...action,
+    text(" · "),
+    ...formatActionParts(relation.action),
   ];
 }
 
 export function formatRelation(relation: JuralRelation): string {
-  return formatRelationParts(relation)
-    .map((item) => item.text)
-    .join("");
+  return formatRelationParts(relation).map(item => item.text).join("");
 }

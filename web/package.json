@@ -1,5 +1,5 @@
 {
-  "name": "hkm3-web",
+  "name": "hmc-web",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
-    "hkm3-engine": "file:../engine",
+    "hmc-engine": "file:../engine",
     "lucide-react": "^0.468.0",
     "monaco-editor": "^0.52.2",
     "react": "^19.0.0",
